@@ -22,6 +22,8 @@
 |---|---|---|
 | `main.py`、`welearn_*.py` | CLI 入口与自动化逻辑 | 仅允许 `ask` 注入点（13 处）与 `simulate` 的 `should_cancel` 检查点改动；禁止改动请求逻辑与输出文案 |
 | `ui_sidecar.py` | GUI 与脚本之间的适配进程 | 可改；stdout 只能输出 JSON Lines |
+| `core/` | 阶段 2 核心：配置、认证、课程、任务与事件 | 禁止依赖 Qt；请求参数与顺序必须与原脚本一致；禁止 3.10+ 语法 |
+| `tests/` | core 与 UI 单元测试（unittest + 录制式假 Session + offscreen Qt） | 禁止发起真实网络请求；无 PySide6 时 UI 用例自动跳过 |
 | `ui/main.py` | 桌面界面入口 | 可改 |
 | `ui/app/core/contract.py` | 配置与事件契约，对齐 sidecar 协议 | 字段变更需同步架构文档第 7 节 |
 | `ui/app/core/sidecar_client.py` | sidecar 子进程客户端与执行器 | 可改 |
@@ -38,6 +40,9 @@
 | 目的 | 命令 |
 |---|---|
 | UI 语法检查 | `wsl.exe -e bash -lc "cd /mnt/f/Welearn_helper && python3 -m compileall -q ui ui_sidecar.py"` |
+| core 单元测试 | `wsl.exe -e bash -lc "cd /mnt/f/Welearn_helper && python3 -m unittest discover -s tests -t . -v"` |
+| UI 单元测试 | 同上命令；`tests/qt_support.py` 自动设置 `QT_QPA_PLATFORM=offscreen`，未安装 PySide6 时跳过 UI 用例 |
+| Python 3.9 语法检查 | 用 `ast.parse(..., feature_version=(3, 9))` 遍历 `core/` 与 `tests/` |
 | 启动骨架（WSLg） | `wsl.exe -e bash -lc "cd /mnt/f/Welearn_helper && DISPLAY=:0 python3 ui/main.py"` |
 | 无图形验证 | `QT_QPA_PLATFORM=offscreen python3 <测试脚本>` |
 | 确认 PySide6 | `python3 -c "import PySide6; print(PySide6.__version__)"`，实测 6.12.0 |
@@ -63,7 +68,7 @@
 
 ## 5. UI 专项约束
 
-- 阶段边界：当前为阶段 1 的 W3（sidecar 适配）。已完成 13 处 `ask` 注入、`ui_sidecar.py`、`SidecarClient`、课程/单元真实查询与执行器切换；仅允许在 `simulate` 内新增取消检查点，禁止改动请求逻辑与输出文案。真实账号验证需由用户本地执行。
+- 阶段边界：当前为阶段 2 的 W1（core 基础与单测），已完成 `core/config、errors、events、cancel、http、auth、course` 与 `tests/`，25 个用例通过。W2 起才允许改动任务调度；旧脚本在 W5 前保持原样可回滚。
 - 技术栈：PySide6 原生控件 + QSS；不引入 qfluentwidgets 等组件库。
 - 解耦：`ui/` 不得 import `welearn_time` 或 `welearn_accuracy`；跨层通信只通过 `contract.py` 定义的契约。
 - 状态机：按钮显隐与表单可编辑性只由 `TaskState` 推导，禁止页面各自判断。
