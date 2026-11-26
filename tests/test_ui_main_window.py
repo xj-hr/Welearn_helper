@@ -3,7 +3,7 @@ import unittest
 from tests.qt_support import HAS_QT, ensure_app
 
 if HAS_QT:
-    from app.core.contract import ChapterRecord, TaskConfig, TaskMode, TaskState
+    from app.core.contract import ChapterRecord, Summary, TaskConfig, TaskMode, TaskState
     from app.main_window import MainWindow
 
 
@@ -79,6 +79,21 @@ class MainWindowTest(unittest.TestCase):
         self.assertEqual(table.item(0, 0).text(), "Unit 2 › Listening")
         self.assertEqual(table.item(0, 1).text(), "成功")
         self.assertEqual(table.item(0, 2).text(), "16.4s")
+
+    def test_summary_shows_way_breakdown(self):
+        summary = Summary(
+            succeeded=2,
+            failed=1,
+            way1_succeeded=2,
+            way1_failed=1,
+            way2_succeeded=2,
+            way2_failed=1,
+        )
+        self.window.store.set_summary(summary)
+
+        self.assertEqual(self.window.monitor_page.info_way1.text(), "2 / 1")
+        self.assertEqual(self.window.monitor_page.info_way2.text(), "2 / 1")
+        self.assertEqual(self.window.monitor_page.result_stat.value_label.text(), "2 / 1")
 
 
 if __name__ == "__main__":

@@ -105,7 +105,9 @@ class AccuracyCliTest(unittest.TestCase):
             emit(ChapterEvent(name="A", status="running"))
             emit(ChapterEvent(name="A", status="success", detail="方式1:成功 · 方式2:成功"))
             emit(ChapterEvent(name="B", status="skipped", detail="未开放"))
-            return SummaryEvent(succeeded=1)
+            return SummaryEvent(
+                succeeded=1, way1_succeeded=1, way2_succeeded=1
+            )
 
         run_accuracy.side_effect = fake_run
 
@@ -124,6 +126,8 @@ class AccuracyCliTest(unittest.TestCase):
         self.assertIn(">>>>>>>>>>>>>>方式1:成功", text)
         self.assertIn("[!!跳过!!]    B", text)
         self.assertIn("全部完成!!", text)
+        self.assertIn("方式1: 1 成功, 0 失败", text)
+        self.assertIn("方式2: 1 成功, 0 失败", text)
 
 
 if __name__ == "__main__":

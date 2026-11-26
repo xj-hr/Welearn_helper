@@ -94,6 +94,10 @@ class _RunnerWorker(QThread):
                     succeeded=event.succeeded,
                     failed=event.failed,
                     errors=list(event.errors),
+                    way1_succeeded=event.way1_succeeded,
+                    way1_failed=event.way1_failed,
+                    way2_succeeded=event.way2_succeeded,
+                    way2_failed=event.way2_failed,
                 )
             )
 

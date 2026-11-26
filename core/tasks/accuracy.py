@@ -9,7 +9,7 @@
 from __future__ import annotations
 
 import random
-from typing import Optional
+from typing import Optional, Tuple
 
 from ..cancel import CancelToken
 from ..config import RangeParam, TaskConfig
@@ -62,7 +62,7 @@ def _submit_chapter(
     chapter: Chapter,
     crate: str,
     emit: EventSink,
-) -> bool:
+) -> Tuple[bool, bool]:
     scoid = chapter.id
     headers = {
         "Referer": "https://welearn.sflep.com/Student/StudyCourse.aspx"
@@ -111,7 +111,7 @@ def _submit_chapter(
     )
     way2_ok = '"ret":0' in response.text
 
-    status = CHAPTER_SUCCESS if way1_ok else CHAPTER_FAILED
+    status = CHAPTER_SUCCESS if (way1_ok and way2_ok) else CHAPTER_FAILED
     emit(
         ChapterEvent(
             name=chapter.location or chapter.id,
@@ -120,7 +120,7 @@ def _submit_chapter(
             % ("成功" if way1_ok else "失败", "成功" if way2_ok else "失败"),
         )
     )
-    return way1_ok
+    return way1_ok, way2_ok
 
 
 def run_accuracy(
@@ -160,7 +160,16 @@ def run_accuracy(
     emit(ProgressEvent(done=0, total=0))
     emit(LifecycleEvent(kind=LIFECYCLE_RUNNING))
 
-    state = {"done": 0, "success": 0, "failed": 0, "errors": []}
+    state = {
+        "done": 0,
+        "success": 0,
+        "failed": 0,
+        "errors": [],
+        "way1_succeeded": 0,
+        "way1_failed": 0,
+        "way2_succeeded": 0,
+        "way2_failed": 0,
+    }
 
     def advance() -> None:
         state["done"] += 1
@@ -199,14 +208,23 @@ def run_accuracy(
                 emit(ChapterEvent(name=name, status=CHAPTER_RUNNING))
                 crate = _pick_accuracy(config.accuracy, rng)
                 try:
-                    ok = _submit_chapter(http, meta, chapter, crate, emit)
+                    way1_ok, way2_ok = _submit_chapter(http, meta, chapter, crate, emit)
                 except CancelledError:
                     raise
                 except Exception as exc:
                     emit(ChapterEvent(name=name, status=CHAPTER_FAILED, detail=str(exc)))
-                    ok = False
+                    way1_ok, way2_ok = False, False
 
-                if ok:
+                if way1_ok:
+                    state["way1_succeeded"] += 1
+                else:
+                    state["way1_failed"] += 1
+                if way2_ok:
+                    state["way2_succeeded"] += 1
+                else:
+                    state["way2_failed"] += 1
+
+                if way1_ok and way2_ok:
                     state["success"] += 1
                 else:
                     state["failed"] += 1
@@ -218,6 +236,10 @@ def run_accuracy(
                 succeeded=state["success"],
                 failed=state["failed"],
                 errors=list(state["errors"]),
+                way1_succeeded=state["way1_succeeded"],
+                way1_failed=state["way1_failed"],
+                way2_succeeded=state["way2_succeeded"],
+                way2_failed=state["way2_failed"],
             )
         )
         emit(LifecycleEvent(kind=LIFECYCLE_CANCELLED))
@@ -227,6 +249,10 @@ def run_accuracy(
         succeeded=state["success"],
         failed=state["failed"],
         errors=list(state["errors"]),
+        way1_succeeded=state["way1_succeeded"],
+        way1_failed=state["way1_failed"],
+        way2_succeeded=state["way2_succeeded"],
+        way2_failed=state["way2_failed"],
     )
     emit(summary)
     emit(LifecycleEvent(kind=LIFECYCLE_COMPLETED))

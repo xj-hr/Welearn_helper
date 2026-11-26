@@ -61,6 +61,10 @@ class SummaryEvent:
     succeeded: int = 0
     failed: int = 0
     errors: List[str] = field(default_factory=list)
+    way1_succeeded: int = 0
+    way1_failed: int = 0
+    way2_succeeded: int = 0
+    way2_failed: int = 0
 
 
 def noop_sink(event: object) -> None:

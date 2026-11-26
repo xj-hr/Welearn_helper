@@ -143,6 +143,10 @@ class Summary:
     succeeded: int = 0
     failed: int = 0
     errors: list[str] = field(default_factory=list)
+    way1_succeeded: int = 0
+    way1_failed: int = 0
+    way2_succeeded: int = 0
+    way2_failed: int = 0
 
 
 def mask_username(username: str) -> str:

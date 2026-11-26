@@ -256,6 +256,9 @@ def run_accuracy_cli(
         summary = run_accuracy(http, config, printer)
         out("全部完成!!")
         out("成功 %d · 失败 %d" % (summary.succeeded, summary.failed))
+        out("总计:")
+        out("方式1: %d 成功, %d 失败" % (summary.way1_succeeded, summary.way1_failed))
+        out("方式2: %d 成功, %d 失败" % (summary.way2_succeeded, summary.way2_failed))
         return EXIT_OK
     except CancelledError:
         out("任务已取消")

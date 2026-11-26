@@ -325,8 +325,25 @@ def _pick_duration(param: dict) -> int:
     return param["fixed"]
 
 
-def _emit_summary(succeeded: int, failed: int, errors: list[str]) -> None:
-    _emit("summary", succeeded=succeeded, failed=failed, errors=list(errors))
+def _emit_summary(
+    succeeded: int,
+    failed: int,
+    errors: list[str],
+    way1_succeeded: int = 0,
+    way1_failed: int = 0,
+    way2_succeeded: int = 0,
+    way2_failed: int = 0,
+) -> None:
+    _emit(
+        "summary",
+        succeeded=succeeded,
+        failed=failed,
+        errors=list(errors),
+        way1_succeeded=way1_succeeded,
+        way1_failed=way1_failed,
+        way2_succeeded=way2_succeeded,
+        way2_failed=way2_failed,
+    )
 
 
 async def _wait_boundary() -> bool:
@@ -503,17 +520,29 @@ def _run_accuracy(config: dict) -> int:
             message="脚本提前退出，可能是课程列表或登录状态异常",
             retryable=False,
         )
-        _emit_summary(parser.succeeded, parser.failed, parser.errors)
+        _emit_summary(
+            parser.succeeded, parser.failed, parser.errors,
+            parser.way1_succeeded, parser.way1_failed,
+            parser.way2_succeeded, parser.way2_failed,
+        )
         _emit("state", state="failed")
         return EXIT_PLATFORM
     except Exception as exc:
         _emit("error", code="PLATFORM_CHANGED", message=f"脚本异常：{exc}", retryable=False)
         traceback.print_exc()
-        _emit_summary(parser.succeeded, parser.failed, parser.errors)
+        _emit_summary(
+            parser.succeeded, parser.failed, parser.errors,
+            parser.way1_succeeded, parser.way1_failed,
+            parser.way2_succeeded, parser.way2_failed,
+        )
         _emit("state", state="failed")
         return EXIT_PLATFORM
 
-    _emit_summary(parser.succeeded, parser.failed, parser.errors)
+    _emit_summary(
+        parser.succeeded, parser.failed, parser.errors,
+        parser.way1_succeeded, parser.way1_failed,
+        parser.way2_succeeded, parser.way2_failed,
+    )
     _emit("state", state="completed")
     return EXIT_OK
 

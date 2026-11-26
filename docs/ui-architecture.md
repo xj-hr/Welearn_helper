@@ -668,7 +668,7 @@ sidecar → UI，每行一个 JSON 对象，UTF-8，禁止输出非 JSON 内容�
 | `progress` | `scope`、`done`、`total`、`unit` | 章节进度或时长进度 |
 | `chapter` | `name`、`status`、`duration_ms`、`detail` | 单章节开始/成功/失败 |
 | `error` | `code`、`message`、`retryable` | 可分类错误 |
-| `summary` | `succeeded`、`failed`、`errors` | 任务结束 |
+| `summary` | `succeeded`、`failed`、`errors`、`way1_succeeded`、`way1_failed`、`way2_succeeded`、`way2_failed` | 任务结束；`way*` 为正确率任务的分项计数，时长任务为 0 |
 | `heartbeat` | `elapsed_s`、`expected_s` | 时长模式每秒一次（可选，UI 自行计时可替代） |
 
 示例：

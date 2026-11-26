@@ -213,6 +213,10 @@ class SidecarClient(QObject):
                 succeeded=int(event.get("succeeded", 0)),
                 failed=int(event.get("failed", 0)),
                 errors=[str(name) for name in event.get("errors") or []],
+                way1_succeeded=int(event.get("way1_succeeded", 0)),
+                way1_failed=int(event.get("way1_failed", 0)),
+                way2_succeeded=int(event.get("way2_succeeded", 0)),
+                way2_failed=int(event.get("way2_failed", 0)),
             )
             self.summary_ready.emit(self._summary)
         elif kind == "error":

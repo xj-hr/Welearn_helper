@@ -149,6 +149,8 @@ class MonitorPage(QWidget):
         self.info_unit = self._value_label()
         self.info_param = self._value_label()
         self.info_start = self._value_label()
+        self.info_way1 = self._value_label()
+        self.info_way2 = self._value_label()
 
         grid.addWidget(self._key_label("类型"), 0, 0)
         grid.addWidget(self.info_type, 0, 1)
@@ -160,6 +162,10 @@ class MonitorPage(QWidget):
         grid.addWidget(self.info_param, 1, 3)
         grid.addWidget(self._key_label("开始"), 2, 0)
         grid.addWidget(self.info_start, 2, 1, 1, 3)
+        grid.addWidget(self._key_label("方式1"), 3, 0)
+        grid.addWidget(self.info_way1, 3, 1)
+        grid.addWidget(self._key_label("方式2"), 3, 2)
+        grid.addWidget(self.info_way2, 3, 3)
         grid.setColumnStretch(1, 1)
         grid.setColumnStretch(3, 1)
 
@@ -260,6 +266,8 @@ class MonitorPage(QWidget):
         self.info_unit.setText(config.unit_label)
         self.info_param.setText(config.current_param().describe())
         self.info_start.setText("—")
+        self.info_way1.setText("0 / 0")
+        self.info_way2.setText("0 / 0")
 
     def _apply_state(self, state: TaskState) -> None:
         self.status_stat.set_value(state.label, STATE_TONE[state])
@@ -321,6 +329,8 @@ class MonitorPage(QWidget):
         self.error_list.setVisible(False)
         self.error_empty.setVisible(True)
         self.result_stat.set_value("0 / 0", "")
+        self.info_way1.setText("0 / 0")
+        self.info_way2.setText("0 / 0")
 
     def _on_progress(self, done: int, total: int) -> None:
         if total <= 0:
@@ -337,6 +347,8 @@ class MonitorPage(QWidget):
     def _on_summary(self, summary: Summary) -> None:
         tone = "danger" if summary.failed else "success"
         self.result_stat.set_value(f"{summary.succeeded} / {summary.failed}", tone)
+        self.info_way1.setText(f"{summary.way1_succeeded} / {summary.way1_failed}")
+        self.info_way2.setText(f"{summary.way2_succeeded} / {summary.way2_failed}")
         self.error_list.clear()
         for name in summary.errors:
             self.error_list.addItem(name)

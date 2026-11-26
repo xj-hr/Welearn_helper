@@ -74,6 +74,10 @@ class AccuracyParser:
         self.failed = 0
         self.skipped = 0
         self.errors: list[str] = []
+        self.way1_succeeded = 0
+        self.way1_failed = 0
+        self.way2_succeeded = 0
+        self.way2_failed = 0
 
     @property
     def done(self) -> int:
@@ -101,7 +105,17 @@ class AccuracyParser:
         if "正确率" in text and "方式1:" in text:
             name = self.current or "未知章节"
             detail = text.split("正确率", 1)[-1].strip()
-            if "方式1:成功" in text:
+            way1_ok = "方式1:成功" in text
+            way2_ok = "方式2:成功" in text
+            if way1_ok:
+                self.way1_succeeded += 1
+            else:
+                self.way1_failed += 1
+            if way2_ok:
+                self.way2_succeeded += 1
+            else:
+                self.way2_failed += 1
+            if way1_ok and way2_ok:
                 self.succeeded += 1
                 return [{"name": name, "status": "success", "detail": detail}]
             self.failed += 1
