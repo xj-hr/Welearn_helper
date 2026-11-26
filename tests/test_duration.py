@@ -75,13 +75,17 @@ async def yielding_sleep(_seconds):
     await asyncio.sleep(0)
 
 
-def make_config(unit_index=1, duration=1):
+def make_config(
+    unit_index=1, duration=1, chapter_ids=None, skip_completed=False
+):
     return TaskConfig(
         username="u",
         password="p",
         mode=TaskMode.TIME,
         course_id="295",
         unit_index=unit_index,
+        chapter_ids=list(chapter_ids or []),
+        skip_completed=skip_completed,
         duration=RangeParam(mode="fixed", fixed=duration, minimum=1, maximum=1),
     )
 
@@ -322,6 +326,82 @@ class RunDurationTest(unittest.TestCase):
             ),
             "未开始的章节不应产生章节事件",
         )
+
+    def test_skip_completed_chapters(self):
+        chapters = chapters_payload(["A", "B"])
+        chapters["info"][0]["iscomplete"] = "已完成"
+        http = HttpClient(
+            RecordingHttp(
+                [
+                    FakeResponse(payload=units_payload(1)),
+                    FakeResponse(payload=chapters),
+                    FakeResponse(payload={"comment": "{}"}),
+                    FakeResponse(text=""),
+                    FakeResponse(text=""),
+                ]
+            )
+        )
+        summary = asyncio.run(
+            run_duration(
+                http,
+                META,
+                make_config(skip_completed=True),
+                self.events,
+                sleep=fast_sleep,
+            )
+        )
+        self.assertEqual(summary.succeeded, 1)
+        statuses = [
+            event.status
+            for event in self.events.events
+            if isinstance(event, ChapterEvent)
+        ]
+        self.assertEqual(statuses, ["skipped", "running", "success"])
+
+    def test_chapter_ids_filter(self):
+        http = HttpClient(
+            RecordingHttp(
+                [
+                    FakeResponse(payload=units_payload(1)),
+                    FakeResponse(payload=chapters_payload(["A", "B"])),
+                    FakeResponse(payload={"comment": "{}"}),
+                    FakeResponse(text=""),
+                    FakeResponse(text=""),
+                ]
+            )
+        )
+        summary = asyncio.run(
+            run_duration(
+                http,
+                META,
+                make_config(chapter_ids=["9001"]),
+                self.events,
+                sleep=fast_sleep,
+            )
+        )
+        self.assertEqual(summary.succeeded, 1)
+        progress = [event for event in self.events.events if isinstance(event, ProgressEvent)]
+        self.assertEqual(progress[0].total, 1)
+
+    def test_unknown_chapter_id_raises(self):
+        http = HttpClient(
+            RecordingHttp(
+                [
+                    FakeResponse(payload=units_payload(1)),
+                    FakeResponse(payload=chapters_payload(["A"])),
+                ]
+            )
+        )
+        with self.assertRaises(ConfigError):
+            asyncio.run(
+                run_duration(
+                    http,
+                    META,
+                    make_config(chapter_ids=["9999"]),
+                    self.events,
+                    sleep=fast_sleep,
+                )
+            )
 
     def test_pause_emits_states_and_resumes(self):
         from core.cancel import PauseGate

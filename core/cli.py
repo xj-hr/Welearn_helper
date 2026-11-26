@@ -7,13 +7,14 @@
 from __future__ import annotations
 
 import asyncio
+import getpass
 import sys
 import time
-from typing import Callable, Optional
+from typing import Callable, List, Optional
 
 from .auth import WelearnSession
 from .config import RangeParam, TaskConfig, TaskMode
-from .course import list_courses, list_units, load_meta
+from .course import list_chapters, list_courses, list_units, load_meta
 from .errors import AuthError, CancelledError, NetworkError, PlatformChangedError, WelearnError
 from .events import (
     ChapterEvent,
@@ -21,7 +22,12 @@ from .events import (
     SummaryEvent,
     LOG_DEBUG,
 )
-from .http import HttpClient, create_session
+from .http import (
+    BUSINESS_TIMEOUT_SECONDS,
+    LOGIN_TIMEOUT_SECONDS,
+    HttpClient,
+    create_session,
+)
 from .tasks.accuracy import run_accuracy
 from .tasks.duration import REQUEST_INTERVAL, run_duration
 
@@ -32,7 +38,7 @@ EXIT_PLATFORM = 4
 EXIT_CANCELLED = 5
 
 
-def _login(http: HttpClient, username: str, password: str, out: Callable[[str], None]) -> None:
+def _log_sink(out: Callable[[str], None]):
     def sink(event) -> None:
         if isinstance(event, LogEvent) and event.level != LOG_DEBUG:
             if event.message == "登录成功":
@@ -40,7 +46,38 @@ def _login(http: HttpClient, username: str, password: str, out: Callable[[str], 
             else:
                 out(event.message)
 
-    WelearnSession(HttpClient(http.raw, timeout=http.timeout), sink).login(username, password)
+    return sink
+
+
+def _login(http: HttpClient, username: str, password: str, out: Callable[[str], None]) -> None:
+    WelearnSession(
+        HttpClient(http.raw, timeout=LOGIN_TIMEOUT_SECONDS), _log_sink(out)
+    ).login(username, password)
+
+
+def _task_http(
+    http: HttpClient, username: str, password: str, out: Callable[[str], None]
+) -> HttpClient:
+    """业务请求客户端：10 秒超时，会话失效时自动重登一次。"""
+    raw = getattr(http, "raw", None)
+    if raw is None:
+        return http
+    sink = _log_sink(out)
+
+    def reauth():
+        out("登录状态已失效，正在重新登录")
+        session = create_session()
+        WelearnSession(
+            HttpClient(session, timeout=LOGIN_TIMEOUT_SECONDS), sink
+        ).login(username, password)
+        return session
+
+    return HttpClient(
+        raw,
+        timeout=BUSINESS_TIMEOUT_SECONDS,
+        retry_attempts=2,
+        reauth=reauth,
+    )
 
 
 def _parse_range(text: str, low: int, high: int) -> Optional[RangeParam]:
@@ -62,6 +99,49 @@ def _parse_range(text: str, low: int, high: int) -> Optional[RangeParam]:
         return RangeParam(mode="fixed", fixed=value, minimum=value, maximum=value)
     except ValueError:
         return None
+
+
+def _collect_chapters(http, meta, units, unit_index: int, out) -> List:
+    """预取章节供 CLI 展示与选择；单个单元失败时跳过。"""
+    selected = range(len(units)) if unit_index == 0 else [unit_index - 1]
+    items = []
+    for index in selected:
+        try:
+            chapters = list_chapters(http, meta, index)
+        except PlatformChangedError:
+            out("单元章节获取失败，跳过该单元")
+            continue
+        for chapter in chapters:
+            items.append((units[index], chapter))
+    return items
+
+
+def _ask_chapter_ids(ask, out, items) -> Optional[List[str]]:
+    """展示章节清单并要求输入序号；空输入表示全部章节。"""
+    if not items:
+        return []
+    out("章节列表:")
+    for position, (unit, chapter) in enumerate(items, start=1):
+        state = "已完成" if chapter.is_completed else "未完成"
+        if not chapter.isvisible:
+            state += " · 未开放"
+        out(
+            "[%2d] [%s] %s · %s"
+            % (position, state, unit.unitname, chapter.location or chapter.id)
+        )
+    text = ask("请输入要执行的章节序号（留空为全部章节，多个用英文逗号隔开）：")
+    text = text.strip()
+    if not text:
+        return []
+    try:
+        indexes = [int(part) for part in text.split(",")]
+    except ValueError:
+        out("章节序号异常")
+        return None
+    if any(index < 1 or index > len(items) for index in indexes):
+        out("章节序号异常")
+        return None
+    return [items[index - 1][1].id for index in indexes]
 
 
 def _error_code(exc: WelearnError) -> int:
@@ -134,14 +214,17 @@ def run_time_cli(
     http: Optional[HttpClient] = None,
     sleep=asyncio.sleep,
     write: Optional[Callable[[str], None]] = None,
+    ask_password: Optional[Callable[[str], str]] = None,
 ) -> int:
     """旧版「学习时长」交互的 core 适配入口。"""
     http = http or HttpClient(create_session(), retry_attempts=2)
     write = write or sys.stdout.write
+    ask_password = ask_password or getpass.getpass
     try:
         username = ask("请输入用户名=>")
-        password = ask("请输入密码=>")
+        password = ask_password("请输入密码=>")
         _login(http, username, password, out)
+        http = _task_http(http, username, password, out)
 
         while True:
             courses = list_courses(http)
@@ -175,6 +258,15 @@ def run_time_cli(
                 out("单元序号异常")
                 return EXIT_CONFIG
 
+            chapter_items = _collect_chapters(http, meta, units, unit_index, out)
+            chapter_ids = _ask_chapter_ids(ask, out, chapter_items)
+            if chapter_ids is None:
+                return EXIT_CONFIG
+            skip_completed = False
+            if chapter_items:
+                answer = ask("是否跳过已完成章节？(y/N): ").strip().lower()
+                skip_completed = answer in ("y", "yes", "是")
+
             out(
                 "\n\n"
                 "模式1:每个练习增加指定学习时长，请直接输入时间\n"
@@ -196,6 +288,8 @@ def run_time_cli(
                         out("章节 : %s" % event.name)
                         if event.detail:
                             out(event.detail)
+                    elif event.status == "skipped":
+                        out("[跳过] %s %s" % (event.name, event.detail))
                     elif event.status == "failed":
                         out("[失败] %s %s" % (event.name, event.detail))
 
@@ -206,6 +300,8 @@ def run_time_cli(
                 course_id=course.id,
                 course_name=course.name,
                 unit_index=unit_index,
+                chapter_ids=chapter_ids,
+                skip_completed=skip_completed,
                 duration=duration,
             )
             expected = duration.maximum + 4 * REQUEST_INTERVAL
@@ -242,13 +338,16 @@ def run_accuracy_cli(
     ask: Callable[[str], str] = input,
     out: Callable[[str], None] = print,
     http: Optional[HttpClient] = None,
+    ask_password: Optional[Callable[[str], str]] = None,
 ) -> int:
     """旧版「正确率」交互的 core 适配入口（单次执行，不回到选课处）。"""
     http = http or HttpClient(create_session(), retry_attempts=2)
+    ask_password = ask_password or getpass.getpass
     try:
         username = ask("请输入用户名=>")
-        password = ask("请输入密码=>")
+        password = ask_password("请输入密码=>")
         _login(http, username, password, out)
+        http = _task_http(http, username, password, out)
 
         courses = list_courses(http)
         out("-" * 51)
@@ -285,6 +384,11 @@ def run_accuracy_cli(
             return EXIT_CONFIG
         if unit_index < 0 or unit_index > len(units):
             out("单元序号异常")
+            return EXIT_CONFIG
+
+        chapter_items = _collect_chapters(http, meta, units, unit_index, out)
+        chapter_ids = _ask_chapter_ids(ask, out, chapter_items)
+        if chapter_ids is None:
             return EXIT_CONFIG
 
         out("-" * 51)
@@ -324,6 +428,7 @@ def run_accuracy_cli(
             course_id=course.id,
             course_name=course.name,
             unit_index=unit_index,
+            chapter_ids=chapter_ids,
             accuracy=accuracy,
         )
         summary = run_accuracy(http, config, printer)

@@ -4,19 +4,19 @@ from __future__ import annotations
 
 import base64
 import time
-from typing import Any, Optional, Tuple
+from typing import Any, Callable, Optional, Tuple
 
 import tls_client
 
 from .errors import NetworkError
+from .platform import LOGIN_URL, PRELOGIN_URL, SSO_HOST
 
-PRELOGIN_URL = (
-    "https://welearn.sflep.com/user/prelogin.aspx"
-    "?loginret=http://welearn.sflep.com/user/loginredirect.aspx"
-)
-LOGIN_URL = "https://sso.sflep.com/idsvr/account/login"
 REDIRECT_STATUS = (301, 302, 303, 307, 308)
-DEFAULT_TIMEOUT_SECONDS = 15.0
+LOGIN_TIMEOUT_SECONDS = 15.0
+BUSINESS_TIMEOUT_SECONDS = 10.0
+DEFAULT_TIMEOUT_SECONDS = LOGIN_TIMEOUT_SECONDS
+
+LOGIN_PAGE_MARKER = "idsvr/account/login"
 
 
 def create_session() -> tls_client.Session:
@@ -42,8 +42,25 @@ def generate_cipher_text(password: str) -> Tuple[str, int]:
     return encoded, t1
 
 
+def _looks_like_login(response: Any) -> bool:
+    """判断响应是否被平台重定向到登录页（会话失效的保守特征）。"""
+    status = getattr(response, "status_code", 0)
+    headers = getattr(response, "headers", None) or {}
+    location = str(headers.get("Location") or "").lower()
+    if status in REDIRECT_STATUS and (
+        "login" in location or SSO_HOST in location
+    ):
+        return True
+    text = getattr(response, "text", "") or ""
+    return LOGIN_PAGE_MARKER in text.lower()
+
+
 class HttpClient:
-    """薄封装：统一超时、有界重试，并将请求异常转换为 NetworkError。"""
+    """薄封装：统一超时、有界重试，并将请求异常转换为 NetworkError。
+
+    ``reauth`` 用于会话失效恢复：检测到登录页响应时调用一次，返回新会话后
+    重试原请求；重登次数由 ``reauth_limit`` 限制，避免循环登录。
+    """
 
     def __init__(
         self,
@@ -51,11 +68,15 @@ class HttpClient:
         timeout: float = DEFAULT_TIMEOUT_SECONDS,
         retry_attempts: int = 0,
         retry_delay: float = 0.5,
+        reauth: Optional[Callable[[], Any]] = None,
+        reauth_limit: int = 1,
     ) -> None:
         self._session = session
         self._timeout = timeout
         self._retry_attempts = max(0, int(retry_attempts))
         self._retry_delay = max(0.0, float(retry_delay))
+        self._reauth = reauth
+        self._reauth_limit = max(0, int(reauth_limit))
 
     @property
     def raw(self) -> Any:
@@ -65,8 +86,11 @@ class HttpClient:
     def timeout(self) -> float:
         return self._timeout
 
-    def _request(self, method: str, url: str, kwargs: Any) -> Any:
-        kwargs.setdefault("timeout", self._timeout)
+    @property
+    def reauth_remaining(self) -> int:
+        return self._reauth_limit
+
+    def _send(self, method: str, url: str, kwargs: Any) -> Any:
         attempts = self._retry_attempts + 1
         last_error: Optional[Exception] = None
         for attempt in range(attempts):
@@ -81,6 +105,21 @@ class HttpClient:
         raise NetworkError(
             "%s %s 失败：%s" % (method.upper(), url, last_error)
         ) from last_error
+
+    def _request(self, method: str, url: str, kwargs: Any) -> Any:
+        kwargs.setdefault("timeout", self._timeout)
+        while True:
+            response = self._send(method, url, kwargs)
+            if (
+                self._reauth is None
+                or self._reauth_limit <= 0
+                or not _looks_like_login(response)
+            ):
+                return response
+            self._reauth_limit -= 1
+            session = self._reauth()
+            if session is not None:
+                self._session = session
 
     def get(self, url: str, **kwargs: Any) -> Any:
         return self._request("get", url, kwargs)

@@ -273,8 +273,10 @@ class MainWindow(QMainWindow):
 
         self.config_page.courses_requested.connect(self.client.prepare)
         self.config_page.units_requested.connect(self.client.request_units)
+        self.config_page.chapters_requested.connect(self.client.request_chapters)
         self.client.courses_ready.connect(self.config_page.set_courses)
         self.client.units_ready.connect(self.config_page.set_units)
+        self.client.chapters_ready.connect(self.config_page.set_chapters)
         self.client.prep_failed.connect(self._on_prep_failed)
         self.client.error_raised.connect(
             lambda code, message: self.store.add_log("error", "适配层", f"{code}: {message}")
@@ -355,6 +357,9 @@ class MainWindow(QMainWindow):
 
     def _start_task(self) -> None:
         if self.client.isRunning():
+            return
+        if self.client.is_busy():
+            self.store.add_log("warning", "任务", "正在加载课程信息，请稍候")
             return
 
         config = self.config_page.build_config(show_errors=True)

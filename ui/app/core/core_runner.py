@@ -20,8 +20,19 @@ if str(ROOT) not in sys.path:
 from core.auth import WelearnSession  # noqa: E402
 from core.cancel import CancelToken, PauseGate  # noqa: E402
 from core.config import TaskConfig  # noqa: E402
-from core.course import list_courses, list_units, load_meta  # noqa: E402
-from core.errors import AuthError, CancelledError, PlatformChangedError, WelearnError  # noqa: E402
+from core.course import (  # noqa: E402
+    list_chapters,
+    list_courses,
+    list_units,
+    load_meta,
+)
+from core.errors import (  # noqa: E402
+    AuthError,
+    CancelledError,
+    ConfigError,
+    PlatformChangedError,
+    WelearnError,
+)
 from core.events import (  # noqa: E402
     LIFECYCLE_CANCELLED,
     LIFECYCLE_COMPLETED,
@@ -37,7 +48,12 @@ from core.events import (  # noqa: E402
     ProgressEvent,
     SummaryEvent,
 )
-from core.http import HttpClient, create_session  # noqa: E402
+from core.http import (  # noqa: E402
+    BUSINESS_TIMEOUT_SECONDS,
+    LOGIN_TIMEOUT_SECONDS,
+    HttpClient,
+    create_session,
+)
 from core.tasks.accuracy import run_accuracy  # noqa: E402
 from core.tasks.duration import run_duration  # noqa: E402
 
@@ -106,29 +122,57 @@ class _RunnerWorker(QThread):
 
     # ---- 登录 ----
 
+    def _make_http(self, session=None) -> HttpClient:
+        runner = self.runner
+        return HttpClient(
+            session if session is not None else runner._ensure_session(),
+            timeout=BUSINESS_TIMEOUT_SECONDS,
+            retry_attempts=2,
+            reauth=self._reauth,
+        )
+
     def _ensure_login(self, http: HttpClient) -> HttpClient:
         runner = self.runner
         if runner._session is not None and runner._login_user == runner._username:
             return http
         if runner._session is not None and runner._login_user and runner._login_user != runner._username:
             runner._session = runner._session_factory()
-            http = HttpClient(runner._session, retry_attempts=2)
+            http = self._make_http()
         return self._login(http)
 
     def _login(self, http: HttpClient) -> HttpClient:
         runner = self.runner
         session = WelearnSession(
-            HttpClient(http.raw, timeout=http.timeout), self._event_sink
+            HttpClient(http.raw, timeout=LOGIN_TIMEOUT_SECONDS), self._event_sink
         )
         session.login(runner._username, runner._password)
         runner._session = session.raw
         runner._login_user = runner._username
         return http
 
+    def _reauth(self):
+        """续登：重建会话并返回，由 HttpClient 替换后重试原请求。"""
+        runner = self.runner
+        self._event_sink(
+            LogEvent(
+                level=LOG_WARNING,
+                source="登录",
+                message="登录状态已失效，正在重新登录",
+            )
+        )
+        runner._session = runner._session_factory()
+        session = WelearnSession(
+            HttpClient(runner._session, timeout=LOGIN_TIMEOUT_SECONDS),
+            self._event_sink,
+        )
+        session.login(runner._username, runner._password)
+        runner._login_user = runner._username
+        return runner._session
+
     def _relogin(self) -> HttpClient:
         runner = self.runner
         runner._session = runner._session_factory()
-        return self._login(HttpClient(runner._session, retry_attempts=2))
+        return self._login(self._make_http())
 
     def _with_relogin(self, http: HttpClient, action):
         """首个业务请求遇到会话失效时强制重登并重试一次。"""
@@ -145,11 +189,55 @@ class _RunnerWorker(QThread):
             http = self._relogin()
             return http, action(http)
 
+    def _load_chapters(self, http: HttpClient, meta, unit_index: int) -> dict:
+        """查询单元章节清单，供配置页预览与勾选。"""
+        units = list_units(http, meta)
+        if unit_index == 0:
+            selected = list(range(len(units)))
+        else:
+            if unit_index > len(units):
+                raise ConfigError("单元序号超出课程范围")
+            selected = [unit_index - 1]
+
+        items = []
+        for index in selected:
+            try:
+                chapters = list_chapters(http, meta, index)
+            except PlatformChangedError as exc:
+                if "单元章节获取失败" in exc.message:
+                    self._event_sink(
+                        LogEvent(
+                            level=LOG_WARNING,
+                            source="章节",
+                            message="单元章节获取失败，跳过该单元",
+                        )
+                    )
+                    continue
+                raise
+            unit = units[index]
+            for chapter in chapters:
+                items.append(
+                    {
+                        "id": chapter.id,
+                        "name": chapter.location or chapter.id,
+                        "unit_index": index + 1,
+                        "unit_name": unit.unitname,
+                        "learntime": chapter.learntime,
+                        "visible": chapter.isvisible,
+                        "completed": chapter.is_completed,
+                    }
+                )
+        return {
+            "course_id": meta.cid,
+            "unit_index": unit_index,
+            "items": items,
+        }
+
     # ---- 线程主体 ----
 
     def run(self) -> None:
         try:
-            http = HttpClient(self.runner._ensure_session(), retry_attempts=2)
+            http = self._make_http()
             http = self._ensure_login(http)
 
             if self.mode == "courses":
@@ -175,6 +263,14 @@ class _RunnerWorker(QThread):
                         }
                         for unit in units
                     ]
+                )
+            elif self.mode == "chapters":
+                core_config = self._core_config()
+                http, meta = self._with_relogin(
+                    http, lambda candidate: load_meta(candidate, core_config.course_id)
+                )
+                self.runner.chapters_ready.emit(
+                    self._load_chapters(http, meta, core_config.unit_index)
                 )
             elif self.mode == "time":
                 core_config = self._core_config()
@@ -225,12 +321,14 @@ class _RunnerWorker(QThread):
             course_id=config.course_id,
             course_name=config.course_name,
             unit_index=config.unit_index,
+            chapter_ids=list(config.chapter_ids),
+            skip_completed=bool(config.skip_completed),
             accuracy=_core_range(config.accuracy),
             duration=_core_range(config.duration),
         )
 
     def _fail(self, code: str, message: str, terminal: bool) -> None:
-        if self.mode in ("courses", "units"):
+        if self.mode in ("courses", "units", "chapters"):
             self.runner.prep_failed.emit(code, message)
             return
         self.runner.error_raised.emit(code, message)
@@ -253,6 +351,7 @@ def _core_range(param):
 class CoreRunner(QObject):
     courses_ready = Signal(list)
     units_ready = Signal(list)
+    chapters_ready = Signal(object)
     prep_failed = Signal(str, str)
     error_raised = Signal(str, str)
 
@@ -305,6 +404,20 @@ class CoreRunner(QObject):
             course_id=str(course_id),
         )
         self._start_worker("units", config)
+
+    def request_chapters(self, course_id: str, unit_index: int) -> None:
+        if self._busy():
+            return
+        if not self._username:
+            self.prep_failed.emit("CONFIG_INVALID", "请先填写账号并刷新课程")
+            return
+        config = UiTaskConfig(
+            username=self._username,
+            password=self._password,
+            course_id=str(course_id),
+            unit_index=int(unit_index),
+        )
+        self._start_worker("chapters", config)
 
     # ---- 执行器接口 ----
 

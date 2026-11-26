@@ -13,6 +13,7 @@ import threading
 import time
 from typing import List, Optional
 
+from .. import platform
 from ..cancel import CancelToken, PauseGate, sleep_cancellable, wait_at_boundary
 from ..config import RangeParam, TaskConfig
 from ..course import Chapter, CourseMeta, list_chapters, list_units
@@ -21,6 +22,7 @@ from ..events import (
     CHAPTER_CANCELLED,
     CHAPTER_FAILED,
     CHAPTER_RUNNING,
+    CHAPTER_SKIPPED,
     CHAPTER_SUCCESS,
     LIFECYCLE_CANCELLED,
     LIFECYCLE_COMPLETED,
@@ -37,8 +39,8 @@ from ..events import (
 )
 from ..http import HttpClient
 
-AJAX_URL = "https://welearn.sflep.com/Ajax/SCO.aspx"
-CHAPTER_REFERER = "https://welearn.sflep.com/student/StudyCourse.aspx"
+AJAX_URL = platform.SCO_AJAX_URL
+CHAPTER_REFERER = platform.STUDY_COURSE_REFERER
 REQUEST_INTERVAL = 2
 KEEPALIVE_SECONDS = 60
 
@@ -81,23 +83,23 @@ async def simulate_chapter(
     await sleep_cancellable(cancel, REQUEST_INTERVAL, sleep)
     response = await _post(
         http,
-        data={**common_data, "action": "getscoinfo_v7"},
+        data={**common_data, "action": platform.ACTION_GET_SCO_INFO},
         headers=headers,
     )
 
-    if "学习数据不正确" in response.text:
+    if platform.TEXT_STUDY_DATA_INVALID in response.text:
         await sleep_cancellable(cancel, REQUEST_INTERVAL, sleep)
         await _post(
             http,
-            data={**common_data, "action": "startsco160928"},
+            data={**common_data, "action": platform.ACTION_START_SCO},
             headers=headers,
         )
         response = await _post(
             http,
-            data={**common_data, "action": "getscoinfo_v7"},
+            data={**common_data, "action": platform.ACTION_GET_SCO_INFO},
             headers=headers,
         )
-        if "学习数据不正确" in response.text:
+        if platform.TEXT_STUDY_DATA_INVALID in response.text:
             emit(
                 ChapterEvent(
                     name=name,
@@ -109,12 +111,12 @@ async def simulate_chapter(
 
     try:
         payload = response.json()
-        comment = payload.get("comment", "")
+        comment = payload.get(platform.FIELD_SCO_COMMENT, "")
     except Exception as exc:
         raise WelearnError("章节响应不是有效 JSON：%s" % exc) from exc
 
-    if "cmi" in comment:
-        cmi = json.loads(comment)["cmi"]
+    if platform.FIELD_SCO_CMI in comment:
+        cmi = json.loads(comment)[platform.FIELD_SCO_CMI]
         crate = cmi["score"]["scaled"]
         cstatus = cmi["completion_status"]
         progress = cmi["progress_measure"]
@@ -132,7 +134,7 @@ async def simulate_chapter(
         http,
         data={
             **common_data,
-            "action": "keepsco_with_getticket_with_updatecmitime",
+            "action": platform.ACTION_KEEP_SCO,
             "session_time": session_time,
             "total_time": total_time,
         },
@@ -147,7 +149,7 @@ async def simulate_chapter(
                 http,
                 data={
                     **common_data,
-                    "action": "keepsco_with_getticket_with_updatecmitime",
+                    "action": platform.ACTION_KEEP_SCO,
                     "session_time": session_time,
                     "total_time": total_time,
                 },
@@ -159,7 +161,7 @@ async def simulate_chapter(
         http,
         data={
             **common_data,
-            "action": "savescoinfo160928",
+            "action": platform.ACTION_SAVE_SCO,
             "crate": crate,
             "cstatus": cstatus,
             "status": "unknown",
@@ -202,6 +204,33 @@ def _pick_learning_time(param: RangeParam, rng: random.Random) -> int:
     return param.fixed
 
 
+def _select_chapters(
+    chapters: List[Chapter], config: TaskConfig, emit: EventSink
+) -> List[Chapter]:
+    """按章节 id 过滤，并按开关跳过已完成章节。"""
+    wanted = {str(chapter_id) for chapter_id in config.chapter_ids}
+    if wanted:
+        missing = wanted - {chapter.id for chapter in chapters}
+        if missing:
+            raise ConfigError("指定章节不在当前单元")
+
+    selected: List[Chapter] = []
+    for chapter in chapters:
+        if wanted and chapter.id not in wanted:
+            continue
+        if config.skip_completed and chapter.is_completed:
+            emit(
+                ChapterEvent(
+                    name=chapter.location or chapter.id,
+                    status=CHAPTER_SKIPPED,
+                    detail="已完成",
+                )
+            )
+            continue
+        selected.append(chapter)
+    return selected
+
+
 async def run_duration(
     http: HttpClient,
     meta: CourseMeta,
@@ -237,6 +266,7 @@ async def run_duration(
     for unit_index in selected:
         chapters.extend(list_chapters(http, meta, unit_index))
 
+    chapters = _select_chapters(chapters, config, emit)
     total = len(chapters)
     emit(ProgressEvent(done=0, total=total))
     emit(LifecycleEvent(kind=LIFECYCLE_RUNNING))

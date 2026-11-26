@@ -15,6 +15,7 @@ from dataclasses import dataclass
 from typing import Any, Optional
 from urllib.parse import urljoin
 
+from . import platform
 from .errors import AuthError, NetworkError, PlatformChangedError
 from .events import (
     LOG_DEBUG,
@@ -118,8 +119,8 @@ class WelearnSession:
                 raise PlatformChangedError("预登录跳转参数缺失")
 
             rturl = (
-                "/connect/authorize/callback?client_id=welearn_web"
-                "&redirect_uri=https%3A%2F%2Fwelearn.sflep.com%2Fsignin-sflep"
+                platform.AUTHORIZE_CALLBACK_PATH + "?client_id=welearn_web"
+                "&redirect_uri=" + platform.AUTHORIZE_REDIRECT_URI +
                 "&response_type=code&scope=openid%20profile%20email%20phone%20address"
                 "&code_challenge=" + code_challenge + "&code_challenge_method=S256"
                 "&state=" + state + "&x-client-SKU=ID_NET472&x-client-ver=6.32.1.0"
@@ -175,7 +176,7 @@ class WelearnSession:
                 if data.startswith("http://") or data.startswith("https://"):
                     next_url = data
                 else:
-                    next_url = "https://sso.sflep.com/idsvr" + data
+                    next_url = platform.SSO_CALLBACK_PREFIX + data
 
                 while True:
                     follow = self._http.get(next_url)

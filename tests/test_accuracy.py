@@ -9,6 +9,7 @@ from core.events import (
     LIFECYCLE_COMPLETED,
     ChapterEvent,
     LifecycleEvent,
+    LogEvent,
     ProgressEvent,
     SummaryEvent,
 )
@@ -30,13 +31,14 @@ def chapter(scoid, location, visible="true", complete="未完成"):
     }
 
 
-def make_config(unit_index=1, accuracy=None):
+def make_config(unit_index=1, accuracy=None, chapter_ids=None):
     return TaskConfig(
         username="u",
         password="p",
         mode=TaskMode.ACCURACY,
         course_id="295",
         unit_index=unit_index,
+        chapter_ids=list(chapter_ids or []),
         accuracy=accuracy or RangeParam(mode="fixed", fixed=100),
     )
 
@@ -227,6 +229,43 @@ class AccuracyRunTest(unittest.TestCase):
 
         self.assertEqual(summary, SummaryEvent())
         self.assertEqual(post_actions(http), [])
+
+    def test_chapter_ids_filter(self):
+        responses = base_responses(
+            [chapter("9001", "A"), chapter("9002", "B")]
+        )
+        responses.extend(
+            [
+                FakeResponse(text=""),
+                FakeResponse(text='{"ret":0}'),
+                FakeResponse(text='{"ret":0}'),
+            ]
+        )
+        http = HttpClient(RecordingHttp(responses))
+        summary = run_accuracy(
+            http, make_config(chapter_ids=["9002"]), self.events
+        )
+
+        self.assertEqual(summary.succeeded, 1)
+        submitted = [
+            call["data"]["scoid"]
+            for call in http.raw.calls
+            if call.get("method") == "POST"
+        ]
+        self.assertEqual(submitted, ["9002", "9002", "9002"])
+
+    def test_unknown_chapter_ids_warns(self):
+        http = HttpClient(
+            RecordingHttp(base_responses([chapter("9001", "A")]))
+        )
+        summary = run_accuracy(
+            http, make_config(chapter_ids=["9999"]), self.events
+        )
+
+        self.assertEqual(summary, SummaryEvent())
+        self.assertEqual(post_actions(http), [])
+        logs = [event for event in self.events.events if isinstance(event, LogEvent)]
+        self.assertTrue(any("指定章节均未找到" in event.message for event in logs))
 
     def test_unit_platform_error_is_skipped(self):
         responses = base_responses([])

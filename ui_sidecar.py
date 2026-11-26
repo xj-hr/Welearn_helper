@@ -211,12 +211,18 @@ def _validate_config(raw) -> dict | None:
         _emit("error", code="CONFIG_INVALID", message=message, retryable=False)
         return None
 
+    chapter_ids = raw.get("chapter_ids")
+    if not isinstance(chapter_ids, list):
+        chapter_ids = []
+
     return {
         "username": username,
         "password": password,
         "mode": mode,
         "course_id": course_id,
         "unit_index": unit_index,
+        "chapter_ids": [str(item) for item in chapter_ids if str(item)],
+        "skip_completed": bool(raw.get("skip_completed")),
         "accuracy": _normalize_range(raw.get("accuracy"), 0, 100),
         "duration": _normalize_range(raw.get("duration"), 1, 86400),
     }
@@ -527,6 +533,18 @@ def _run_time(config: dict) -> int:
             _emit("error", code="NETWORK_ERROR", message=f"获取章节失败：{exc}", retryable=True)
             return EXIT_PLATFORM
 
+    wanted = set(config.get("chapter_ids") or [])
+    if wanted:
+        chapters = [
+            chapter for chapter in chapters if str(chapter.get("id")) in wanted
+        ]
+    if config.get("skip_completed"):
+        chapters = [
+            chapter
+            for chapter in chapters
+            if "未" in str(chapter.get("iscomplete") or "")
+        ]
+
     if not chapters:
         _emit_summary(0, 0, [])
         _emit("state", state="completed")
@@ -549,6 +567,13 @@ def _run_accuracy(config: dict) -> int:
     if index < 0:
         _emit("error", code="CONFIG_INVALID", message="课程不在当前列表中，请刷新课程", retryable=False)
         return EXIT_CONFIG
+
+    if config.get("chapter_ids"):
+        _log(
+            "回退模式不支持章节级选择，将处理全部未完成章节",
+            "正确率",
+            "warning",
+        )
 
     parser = AccuracyParser()
     stream = _ScriptStream("正确率", parser)

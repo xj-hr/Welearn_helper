@@ -1,9 +1,15 @@
 import unittest
 
 from core.errors import NetworkError
-from core.http import HttpClient
+from core.http import (
+    BUSINESS_TIMEOUT_SECONDS,
+    LOGIN_TIMEOUT_SECONDS,
+    HttpClient,
+)
 
 from tests.fakes import FakeResponse, RecordingHttp
+
+LOGIN_PAGE = '<html><form action="/idsvr/account/login"></form></html>'
 
 
 class HttpClientRetryTest(unittest.TestCase):
@@ -36,6 +42,64 @@ class HttpClientRetryTest(unittest.TestCase):
         with self.assertRaises(NetworkError):
             http.get("https://x")
         self.assertEqual(len(raw.calls), 2)
+
+
+class SessionRecoveryTest(unittest.TestCase):
+    def test_reauth_on_login_page_then_retry(self):
+        expired = RecordingHttp([FakeResponse(text=LOGIN_PAGE)])
+        renewed = RecordingHttp([FakeResponse(text='{"clist": []}')])
+        calls = {"reauth": 0}
+
+        def reauth():
+            calls["reauth"] += 1
+            return renewed
+
+        http = HttpClient(expired, reauth=reauth)
+        response = http.get("https://welearn.sflep.com/ajax/authCourse.aspx")
+
+        self.assertIn("clist", response.text)
+        self.assertEqual(calls["reauth"], 1)
+        self.assertIs(http.raw, renewed)
+        self.assertEqual(len(renewed.calls), 1)
+
+    def test_reauth_is_bounded(self):
+        first = RecordingHttp([FakeResponse(text=LOGIN_PAGE)])
+        second = RecordingHttp([FakeResponse(text=LOGIN_PAGE)])
+        calls = {"reauth": 0}
+
+        def reauth():
+            calls["reauth"] += 1
+            return second
+
+        http = HttpClient(first, reauth=reauth)
+        response = http.get("https://welearn.sflep.com/ajax/StudyStat.aspx")
+
+        self.assertIn("idsvr/account/login", response.text)
+        self.assertEqual(calls["reauth"], 1)
+        self.assertEqual(http.reauth_remaining, 0)
+
+    def test_login_redirect_triggers_reauth(self):
+        first = RecordingHttp(
+            [
+                FakeResponse(
+                    status_code=302,
+                    headers={"Location": "https://sso.sflep.com/idsvr/account/login"},
+                )
+            ]
+        )
+        second = RecordingHttp([FakeResponse(text='{"ret":0}')])
+
+        http = HttpClient(first, reauth=lambda: second)
+        response = http.get("https://welearn.sflep.com/Ajax/SCO.aspx")
+
+        self.assertEqual(response.text, '{"ret":0}')
+
+    def test_timeout_constants(self):
+        self.assertEqual(LOGIN_TIMEOUT_SECONDS, 15.0)
+        self.assertEqual(BUSINESS_TIMEOUT_SECONDS, 10.0)
+        http = HttpClient(RecordingHttp([FakeResponse(text="ok")]), timeout=7.5)
+        http.get("https://x")
+        self.assertEqual(http.raw.calls[0]["timeout"], 7.5)
 
 
 if __name__ == "__main__":

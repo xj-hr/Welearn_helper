@@ -11,6 +11,7 @@ from __future__ import annotations
 import random
 from typing import Optional, Tuple
 
+from .. import platform
 from ..cancel import CancelToken
 from ..config import RangeParam, TaskConfig
 from ..course import Chapter, CourseMeta, list_chapters, list_courses, list_units, load_meta
@@ -35,7 +36,7 @@ from ..events import (
 )
 from ..http import HttpClient
 
-AJAX_URL = "https://welearn.sflep.com/Ajax/SCO.aspx"
+AJAX_URL = platform.SCO_AJAX_URL
 
 
 def _pick_accuracy(param: RangeParam, rng: random.Random) -> str:
@@ -66,15 +67,15 @@ def _submit_chapter(
 ) -> Tuple[bool, bool]:
     scoid = chapter.id
     headers = {
-        "Referer": "https://welearn.sflep.com/Student/StudyCourse.aspx"
-        "?cid=%s&classid=%s&sco=%s" % (meta.cid, meta.classid, scoid)
+        "Referer": platform.STUDY_COURSE_REFERER
+        + "?cid=%s&classid=%s&sco=%s" % (meta.cid, meta.classid, scoid)
     }
 
     cancel.raise_if_cancelled()
     http.post(
         AJAX_URL,
         data={
-            "action": "startsco160928",
+            "action": platform.ACTION_START_SCO,
             "cid": meta.cid,
             "scoid": scoid,
             "uid": meta.uid,
@@ -86,7 +87,7 @@ def _submit_chapter(
     response = http.post(
         AJAX_URL,
         data={
-            "action": "setscoinfo",
+            "action": platform.ACTION_SET_SCO_INFO,
             "cid": meta.cid,
             "scoid": scoid,
             "uid": meta.uid,
@@ -95,13 +96,13 @@ def _submit_chapter(
         },
         headers=headers,
     )
-    way1_ok = '"ret":0' in response.text
+    way1_ok = platform.TEXT_RET_OK in response.text
 
     cancel.raise_if_cancelled()
     response = http.post(
         AJAX_URL,
         data={
-            "action": "savescoinfo160928",
+            "action": platform.ACTION_SAVE_SCO,
             "cid": meta.cid,
             "scoid": scoid,
             "uid": meta.uid,
@@ -113,7 +114,7 @@ def _submit_chapter(
         },
         headers=headers,
     )
-    way2_ok = '"ret":0' in response.text
+    way2_ok = platform.TEXT_RET_OK in response.text
 
     status = CHAPTER_SUCCESS if (way1_ok and way2_ok) else CHAPTER_FAILED
     emit(
@@ -164,6 +165,8 @@ def run_accuracy(
     emit(ProgressEvent(done=0, total=0))
     emit(LifecycleEvent(kind=LIFECYCLE_RUNNING))
 
+    wanted = {str(chapter_id) for chapter_id in config.chapter_ids}
+    matched = set()
     state = {
         "done": 0,
         "success": 0,
@@ -197,6 +200,9 @@ def run_accuracy(
 
             for chapter in chapters:
                 cancel.raise_if_cancelled()
+                if wanted and chapter.id not in wanted:
+                    continue
+                matched.add(chapter.id)
                 name = chapter.location or chapter.id
 
                 if not chapter.isvisible:
@@ -204,7 +210,7 @@ def run_accuracy(
                     advance()
                     continue
 
-                if "未" not in chapter.iscomplete:
+                if chapter.is_completed:
                     emit(ChapterEvent(name=name, status=CHAPTER_SUCCESS, detail="已完成"))
                     advance()
                     continue
@@ -248,6 +254,15 @@ def run_accuracy(
         )
         emit(LifecycleEvent(kind=LIFECYCLE_CANCELLED))
         raise
+
+    if wanted and not matched:
+        emit(
+            LogEvent(
+                level=LOG_WARNING,
+                source="正确率",
+                message="指定章节均未找到，未执行任何章节",
+            )
+        )
 
     summary = SummaryEvent(
         succeeded=state["success"],

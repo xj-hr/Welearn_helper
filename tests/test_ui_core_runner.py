@@ -38,6 +38,7 @@ class CoreRunnerTest(unittest.TestCase):
         self.courses = []
         self.units = []
         self.chapters = []
+        self.chapter_lists = []
         self.summaries = []
         self.states = []
         self.prep_errors = []
@@ -71,6 +72,7 @@ class CoreRunnerTest(unittest.TestCase):
         runner = CoreRunner(session_factory=lambda: session, sleep=fast_sleep)
         runner.courses_ready.connect(self.courses.append)
         runner.units_ready.connect(self.units.append)
+        runner.chapters_ready.connect(self.chapter_lists.append)
         runner.prep_failed.connect(lambda code, message: self.prep_errors.append((code, message)))
         runner.chapter_updated.connect(self.chapters.append)
         runner.summary_ready.connect(self.summaries.append)
@@ -145,6 +147,48 @@ class CoreRunnerTest(unittest.TestCase):
         self.assertEqual(self.chapters[-1].status, "success")
         self.assertEqual(self.summaries[-1].succeeded, 1)
 
+    def test_request_chapters(self):
+        responses = self._login_responses() + [
+            FakeResponse(payload={"clist": [{"cid": 295, "name": "课程", "per": 25}]}),
+            FakeResponse(),
+            FakeResponse(text='{"uid":1001,"classid":"2002"}'),
+            FakeResponse(payload={"info": [{"unitname": "Unit 01", "name": "U1", "visible": "true"}]}),
+            FakeResponse(
+                payload={
+                    "info": [
+                        {
+                            "id": "9001",
+                            "location": "Unit 1 › A",
+                            "learntime": "00:00:00",
+                            "isvisible": "true",
+                            "iscomplete": "未完成",
+                        },
+                        {
+                            "id": "9002",
+                            "location": "Unit 1 › B",
+                            "learntime": "00:00:00",
+                            "isvisible": "true",
+                            "iscomplete": "已完成",
+                        },
+                    ]
+                }
+            ),
+        ]
+        runner = self._make_runner(responses)
+
+        runner.prepare("u", "p")
+        self.assertTrue(self._wait(lambda: len(self.finished) >= 1))
+
+        runner.request_chapters("295", 1)
+        self.assertTrue(self._wait(lambda: len(self.finished) >= 2))
+
+        payload = self.chapter_lists[-1]
+        self.assertEqual(payload["course_id"], "295")
+        self.assertEqual(payload["unit_index"], 1)
+        self.assertEqual([item["id"] for item in payload["items"]], ["9001", "9002"])
+        self.assertFalse(payload["items"][0]["completed"])
+        self.assertTrue(payload["items"][1]["completed"])
+
     def test_prepare_auth_failure(self):
         responses = [
             FakeResponse(headers={"Location": LOCATION}),
@@ -160,7 +204,7 @@ class CoreRunnerTest(unittest.TestCase):
     def test_relogin_when_session_expired(self):
         responses = (
             self._login_responses()
-            + [FakeResponse(text="<html>login</html>")]
+            + [FakeResponse(text='<html><form action="/idsvr/account/login"></form></html>')]
             + self._login_responses()
             + [FakeResponse(payload={"clist": [{"cid": 295, "name": "课程", "per": 25}]})]
         )
@@ -173,6 +217,69 @@ class CoreRunnerTest(unittest.TestCase):
         login_posts = [call for call in self.session.calls if call["method"] == "POST"]
         self.assertEqual(len(login_posts), 2)
         self.assertTrue(any("重新登录" in message for _, _, message in self.logs))
+
+    def test_relogin_when_session_expires_mid_task(self):
+        chapter = {
+            "id": "9001",
+            "location": "Unit 1 › A",
+            "learntime": "00:00:00",
+            "isvisible": "true",
+            "iscomplete": "未完成",
+        }
+        meta = [FakeResponse(), FakeResponse(text='{"uid":1001,"classid":"2002"}')]
+        units = [
+            FakeResponse(
+                payload={"info": [{"unitname": "Unit 01", "name": "U1", "visible": "true"}]}
+            )
+        ]
+        responses = (
+            self._login_responses()
+            + [FakeResponse(payload={"clist": [{"cid": 295, "name": "课程", "per": 25}]})]
+            + meta
+            + units
+            + meta
+            + units
+            + [FakeResponse(payload={"info": [chapter]})]
+            + [FakeResponse(text='<html><form action="/idsvr/account/login"></form></html>')]
+            + self._login_responses()
+            + [
+                FakeResponse(payload={"comment": "{}"}),
+                FakeResponse(text=""),
+                FakeResponse(text=""),
+            ]
+        )
+        runner = self._make_runner(responses)
+
+        runner.prepare("u", "p")
+        self.assertTrue(self._wait(lambda: len(self.finished) >= 1))
+
+        runner.request_units("295")
+        self.assertTrue(self._wait(lambda: len(self.finished) >= 2))
+
+        config = TaskConfig(
+            username="u",
+            password="p",
+            mode=TaskMode.TIME,
+            course_id="295",
+            unit_index=1,
+            duration=RangeParam(fixed=1),
+        )
+        runner.start_task(config)
+        self.assertTrue(
+            self._wait(
+                lambda: len(self.finished) >= 3
+                and any(state is TaskState.COMPLETED for state in self.states)
+            )
+        )
+        self.assertEqual(self.summaries[-1].succeeded, 1)
+        from core.http import LOGIN_URL
+
+        login_posts = [
+            call
+            for call in self.session.calls
+            if call["method"] == "POST" and call["url"] == LOGIN_URL
+        ]
+        self.assertEqual(len(login_posts), 2)
 
     def test_shutdown_closes_idle_session(self):
         session = _ClosableSession()

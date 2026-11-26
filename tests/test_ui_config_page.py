@@ -115,6 +115,86 @@ class ConfigPageTest(unittest.TestCase):
         self.page.set_courses(COURSES)
         self.assertIn("加载中", self.page.unit_combo.currentText())
 
+    # ---- 章节清单 ----
+
+    def _load_chapters(self):
+        self.fill_account()
+        self.load_target()
+        self.page.unit_combo.setCurrentIndex(1)
+        self.page.set_chapters(
+            {
+                "course_id": "295",
+                "unit_index": 1,
+                "items": [
+                    {
+                        "id": "9001",
+                        "name": "Unit 1 › A",
+                        "unit_index": 1,
+                        "unit_name": "Unit 01",
+                        "completed": False,
+                        "visible": True,
+                    },
+                    {
+                        "id": "9002",
+                        "name": "Unit 1 › B",
+                        "unit_index": 1,
+                        "unit_name": "Unit 01",
+                        "completed": True,
+                        "visible": True,
+                    },
+                ],
+            }
+        )
+
+    def test_chapters_default_skip_completed(self):
+        self._load_chapters()
+        self.assertEqual(self.page.chapter_list.count(), 2)
+        self.assertIn("已选 1 章", self.page.chapter_status.text())
+        self.assertEqual(self.page.summary_chapters.text(), "已选 1 / 2 章")
+
+        config = self.page.build_config(show_errors=True)
+        self.assertIsNotNone(config)
+        self.assertEqual(config.chapter_ids, ["9001"])
+        self.assertTrue(config.skip_completed)
+
+    def test_chapters_include_completed_when_skip_off(self):
+        self._load_chapters()
+        self.page.skip_completed_check.setChecked(False)
+
+        config = self.page.build_config(show_errors=True)
+        self.assertEqual(config.chapter_ids, ["9001", "9002"])
+
+    def test_no_chapter_selected_blocks_start(self):
+        self._load_chapters()
+        self.page._set_all_chapters_checked(False)
+
+        self.assertIsNone(self.page.build_config(show_errors=True))
+        self.assertTrue(self.page.chapter_error.isVisibleTo(self.page))
+
+    def test_all_completed_blocks_start_with_skip(self):
+        self.fill_account()
+        self.load_target()
+        self.page.unit_combo.setCurrentIndex(1)
+        self.page.set_chapters(
+            {
+                "course_id": "295",
+                "unit_index": 1,
+                "items": [
+                    {
+                        "id": "9002",
+                        "name": "B",
+                        "unit_index": 1,
+                        "unit_name": "Unit 01",
+                        "completed": True,
+                        "visible": True,
+                    }
+                ],
+            }
+        )
+
+        self.assertIsNone(self.page.build_config(show_errors=True))
+        self.assertIn("请至少选择一个章节", self.page.chapter_error.text())
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -107,6 +107,8 @@ class TaskConfig:
     course_id: str = ""
     course_name: str = ""
     unit_index: int = 0
+    chapter_ids: list[str] = field(default_factory=list)
+    skip_completed: bool = False
     accuracy: RangeParam = field(
         default_factory=lambda: RangeParam(mode="fixed", fixed=100, minimum=70, maximum=100)
     )

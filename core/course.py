@@ -6,11 +6,9 @@ import re
 from dataclasses import dataclass, field
 from typing import Any, Dict, List
 
+from . import platform
 from .errors import PlatformChangedError
 from .http import HttpClient
-
-BASE_URL = "https://welearn.sflep.com"
-INDEX_REFERER = "https://welearn.sflep.com/2019/student/index.aspx"
 
 
 @dataclass(frozen=True)
@@ -44,6 +42,11 @@ class Chapter:
     iscomplete: str
     raw: Dict[str, Any] = field(default_factory=dict)
 
+    @property
+    def is_completed(self) -> bool:
+        """沿用旧脚本口径：状态文本含「未」视为未完成，其余视为已完成。"""
+        return "未" not in self.iscomplete
+
 
 def _json(response: Any, action: str) -> Dict[str, Any]:
     try:
@@ -57,11 +60,11 @@ def _json(response: Any, action: str) -> Dict[str, Any]:
 
 def list_courses(http: HttpClient) -> List[Course]:
     response = http.get(
-        BASE_URL + "/ajax/authCourse.aspx?action=gmc",
-        headers={"Referer": INDEX_REFERER},
+        platform.COURSE_LIST_URL + "?action=" + platform.ACTION_COURSE_LIST,
+        headers={"Referer": platform.INDEX_REFERER},
     )
     payload = _json(response, "课程列表")
-    clist = payload.get("clist")
+    clist = payload.get(platform.FIELD_COURSE_LIST)
     if not isinstance(clist, list):
         raise PlatformChangedError("课程列表响应缺少 clist")
 
@@ -70,9 +73,9 @@ def list_courses(http: HttpClient) -> List[Course]:
         try:
             courses.append(
                 Course(
-                    id=str(item["cid"]),
-                    name=str(item.get("name") or ""),
-                    percent=int(item.get("per") or 0),
+                    id=str(item[platform.FIELD_COURSE_ID]),
+                    name=str(item.get(platform.FIELD_COURSE_NAME) or ""),
+                    percent=int(item.get(platform.FIELD_COURSE_PERCENT) or 0),
                 )
             )
         except (KeyError, TypeError, ValueError) as exc:
@@ -83,10 +86,10 @@ def list_courses(http: HttpClient) -> List[Course]:
 def load_meta(http: HttpClient, course_id: str) -> CourseMeta:
     """保持原脚本的三次请求顺序；第一个响应不参与业务。"""
     http.get(
-        BASE_URL + "/2019/student/course_info.aspx?cid=" + course_id,
-        headers={"Referer": INDEX_REFERER},
+        platform.COURSE_INFO_2019_URL + "?cid=" + course_id,
+        headers={"Referer": platform.INDEX_REFERER},
     )
-    response = http.get(BASE_URL + "/student/course_info.aspx?cid=" + course_id)
+    response = http.get(platform.COURSE_INFO_URL + "?cid=" + course_id)
 
     uid_match = re.search(r'"uid":(.*?),', response.text)
     classid_match = re.search(r'"classid":"(.*?)"', response.text)
@@ -97,12 +100,16 @@ def load_meta(http: HttpClient, course_id: str) -> CourseMeta:
 
 def list_units(http: HttpClient, meta: CourseMeta) -> List[Unit]:
     response = http.get(
-        BASE_URL + "/ajax/StudyStat.aspx",
-        params={"action": "courseunits", "cid": meta.cid, "uid": meta.uid},
-        headers={"Referer": "https://welearn.sflep.com/2019/student/course_info.aspx"},
+        platform.STUDY_STAT_URL,
+        params={
+            "action": platform.ACTION_UNIT_LIST,
+            "cid": meta.cid,
+            "uid": meta.uid,
+        },
+        headers={"Referer": platform.COURSE_INFO_REFERER},
     )
     payload = _json(response, "单元列表")
-    info = payload.get("info")
+    info = payload.get(platform.FIELD_UNIT_LIST)
     if not isinstance(info, list):
         raise PlatformChangedError("单元列表响应缺少 info")
 
@@ -111,9 +118,9 @@ def list_units(http: HttpClient, meta: CourseMeta) -> List[Unit]:
         units.append(
             Unit(
                 index=position,
-                unitname=str(item.get("unitname") or ""),
-                name=str(item.get("name") or ""),
-                visible=str(item.get("visible")).lower() == "true",
+                unitname=str(item.get(platform.FIELD_UNIT_NAME) or ""),
+                name=str(item.get(platform.FIELD_UNIT_TITLE) or ""),
+                visible=str(item.get(platform.FIELD_UNIT_VISIBLE)).lower() == "true",
             )
         )
     return units
@@ -121,23 +128,23 @@ def list_units(http: HttpClient, meta: CourseMeta) -> List[Unit]:
 
 def list_chapters(http: HttpClient, meta: CourseMeta, unit_index: int) -> List[Chapter]:
     response = http.get(
-        BASE_URL + "/ajax/StudyStat.aspx",
+        platform.STUDY_STAT_URL,
         params={
-            "action": "scoLeaves",
+            "action": platform.ACTION_CHAPTER_LIST,
             "cid": meta.cid,
             "uid": meta.uid,
             "unitidx": str(unit_index),
             "classid": meta.classid,
         },
         headers={
-            "Referer": "https://welearn.sflep.com/2019/student/course_info.aspx?cid=" + meta.cid
+            "Referer": platform.COURSE_INFO_REFERER + "?cid=" + meta.cid
         },
     )
-    if "异常" in response.text or "出错了" in response.text:
+    if any(marker in response.text for marker in platform.TEXT_PLATFORM_ERROR_MARKERS):
         raise PlatformChangedError("单元章节获取失败")
 
     payload = _json(response, "章节列表")
-    info = payload.get("info")
+    info = payload.get(platform.FIELD_UNIT_LIST)
     if not isinstance(info, list):
         raise PlatformChangedError("章节列表响应缺少 info")
 
@@ -145,11 +152,11 @@ def list_chapters(http: HttpClient, meta: CourseMeta, unit_index: int) -> List[C
     for item in info:
         chapters.append(
             Chapter(
-                id=str(item.get("id") or ""),
-                location=str(item.get("location") or ""),
-                learntime=str(item.get("learntime") or ""),
-                isvisible=str(item.get("isvisible")).lower() != "false",
-                iscomplete=str(item.get("iscomplete") or ""),
+                id=str(item.get(platform.FIELD_CHAPTER_ID) or ""),
+                location=str(item.get(platform.FIELD_CHAPTER_LOCATION) or ""),
+                learntime=str(item.get(platform.FIELD_CHAPTER_LEARNTIME) or ""),
+                isvisible=str(item.get(platform.FIELD_CHAPTER_VISIBLE)).lower() != "false",
+                iscomplete=str(item.get(platform.FIELD_CHAPTER_COMPLETE) or ""),
                 raw=dict(item),
             )
         )

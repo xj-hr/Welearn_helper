@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from PySide6.QtCore import Qt, Signal
 from PySide6.QtWidgets import (
+    QAbstractItemView,
     QButtonGroup,
     QCheckBox,
     QComboBox,
@@ -12,6 +13,8 @@ from PySide6.QtWidgets import (
     QHBoxLayout,
     QLabel,
     QLineEdit,
+    QListWidget,
+    QListWidgetItem,
     QPushButton,
     QRadioButton,
     QScrollArea,
@@ -28,17 +31,24 @@ from ..theme import set_letter_spacing
 from ..widgets.card import Card
 from ..widgets.mode_card import ModeCard
 
+CHAPTER_ID_ROLE = Qt.UserRole
+CHAPTER_DONE_ROLE = Qt.UserRole + 1
+
+
 class ConfigPage(QWidget):
     start_requested = Signal()
     # 凭据由配置页交给主窗口，再由 sidecar 客户端完成登录与查询
     courses_requested = Signal(str, str)
     units_requested = Signal(str)
+    chapters_requested = Signal(str, int)
 
     def __init__(self, store: TaskStore, parent=None) -> None:
         super().__init__(parent)
         self.store = store
         self._editable = True
         self._load_error = ""
+        self._chapters_loaded = False
+        self._pending_chapters = None
         self._build()
         self._wire()
         self._apply_param_enabled()
@@ -64,6 +74,7 @@ class ConfigPage(QWidget):
         content.addWidget(self._build_account_card())
         content.addWidget(self._build_mode_card())
         content.addWidget(self._build_target_card())
+        content.addWidget(self._build_chapters_card())
         content.addWidget(self._build_param_card())
         content.addWidget(self._build_advanced_card())
         content.addStretch()
@@ -160,8 +171,46 @@ class ConfigPage(QWidget):
         card.add_layout(grid)
         return card
 
+    def _build_chapters_card(self) -> Card:
+        card = Card(
+            "章节",
+            "预览并勾选要执行的章节；未加载时按全部章节执行。",
+            index="04",
+            aside="Chapters",
+        )
+        self.skip_completed_check = QCheckBox("跳过已完成章节")
+        self.skip_completed_check.setChecked(True)
+        card.add_widget(self.skip_completed_check)
+
+        row = QHBoxLayout()
+        row.setSpacing(8)
+        self.chapters_reload_button = QPushButton("重新加载")
+        self.chapters_all_button = QPushButton("全选")
+        self.chapters_none_button = QPushButton("全不选")
+        for button in (
+            self.chapters_reload_button,
+            self.chapters_all_button,
+            self.chapters_none_button,
+        ):
+            row.addWidget(button)
+        row.addStretch()
+        card.add_layout(row)
+
+        self.chapter_list = QListWidget()
+        self.chapter_list.setMaximumHeight(220)
+        self.chapter_list.setSelectionMode(QAbstractItemView.NoSelection)
+        card.add_widget(self.chapter_list)
+
+        self.chapter_status = QLabel("选择课程与单元后加载章节。")
+        self.chapter_status.setObjectName("Muted")
+        card.add_widget(self.chapter_status)
+
+        self.chapter_error = self._error_label()
+        card.add_widget(self.chapter_error)
+        return card
+
     def _build_param_card(self) -> Card:
-        card = Card("参数", index="04", aside="Parameters")
+        card = Card("参数", index="05", aside="Parameters")
         self.param_stack = QStackedWidget()
         self.param_stack.addWidget(self._build_accuracy_panel())
         self.param_stack.addWidget(self._build_duration_panel())
@@ -287,6 +336,7 @@ class ConfigPage(QWidget):
 
         self.summary_course = self._summary_row(body, "课程")
         self.summary_unit = self._summary_row(body, "单元")
+        self.summary_chapters = self._summary_row(body, "章节")
         self.summary_type = self._summary_row(body, "类型")
         self.summary_param = self._summary_row(body, "参数")
 
@@ -373,8 +423,17 @@ class ConfigPage(QWidget):
             spin.valueChanged.connect(self._update_summary)
 
         self.course_combo.currentIndexChanged.connect(self._on_course_changed)
-        self.unit_combo.currentIndexChanged.connect(self._update_summary)
+        self.unit_combo.currentIndexChanged.connect(self._on_unit_changed)
         self.mode_group.buttonClicked.connect(self._update_summary)
+        self.skip_completed_check.toggled.connect(self._on_skip_completed_changed)
+        self.chapters_reload_button.clicked.connect(self._request_chapters)
+        self.chapters_all_button.clicked.connect(
+            lambda: self._set_all_chapters_checked(True)
+        )
+        self.chapters_none_button.clicked.connect(
+            lambda: self._set_all_chapters_checked(False)
+        )
+        self.chapter_list.itemChanged.connect(self._on_chapter_item_changed)
         for radio in (
             self.accuracy_fixed_radio,
             self.accuracy_random_radio,
@@ -413,6 +472,7 @@ class ConfigPage(QWidget):
         mode = self._current_mode()
         self.summary_course.setText(course)
         self.summary_unit.setText(unit)
+        self.summary_chapters.setText(self._chapter_summary_text())
         self.summary_type.setText(mode.label)
         self.summary_param.setText(self._param_text(mode))
 
@@ -435,6 +495,155 @@ class ConfigPage(QWidget):
         self._request_units()
         self._refresh_validation()
 
+    def _on_unit_changed(self, *_) -> None:
+        self._request_chapters()
+        self._refresh_validation()
+
+    # ---- 章节清单 ----
+
+    def _current_chapters_target(self):
+        course_id = self.course_combo.currentData()
+        if course_id is None:
+            return None
+        return (str(course_id), int(self.unit_combo.currentData() or 0))
+
+    def _request_chapters(self) -> None:
+        self.chapter_list.blockSignals(True)
+        self.chapter_list.clear()
+        self.chapter_list.blockSignals(False)
+        self._chapters_loaded = False
+
+        target = self._current_chapters_target()
+        if target is None:
+            self._pending_chapters = None
+            self.chapter_status.setText("选择课程与单元后加载章节。")
+            self._refresh_validation()
+            self._update_summary()
+            return
+
+        self._pending_chapters = target
+        self.chapter_status.setText("章节加载中…")
+        self.chapters_requested.emit(target[0], target[1])
+        self._refresh_validation()
+        self._update_summary()
+
+    def set_chapters(self, payload: object) -> None:
+        if not isinstance(payload, dict):
+            return
+        target = (
+            str(payload.get("course_id") or ""),
+            int(payload.get("unit_index") or 0),
+        )
+        if target != self._current_chapters_target():
+            # 返回结果已过期，按当前选择重新加载
+            self._request_chapters()
+            return
+
+        items = payload.get("items") or []
+        self.chapter_list.blockSignals(True)
+        self.chapter_list.clear()
+        for item in items:
+            chapter = QListWidgetItem()
+            chapter.setFlags(chapter.flags() | Qt.ItemIsUserCheckable)
+            chapter.setData(CHAPTER_ID_ROLE, str(item.get("id") or ""))
+            chapter.setData(CHAPTER_DONE_ROLE, bool(item.get("completed")))
+            label = str(item.get("name") or item.get("id") or "")
+            unit_name = str(item.get("unit_name") or "")
+            if unit_name:
+                label = "%s · %s" % (unit_name, label)
+            if item.get("completed"):
+                label += "　已完成"
+            if not item.get("visible", True):
+                label += "　未开放"
+            chapter.setText(label)
+            chapter.setCheckState(Qt.Checked)
+            self.chapter_list.addItem(chapter)
+        self.chapter_list.blockSignals(False)
+
+        self._chapters_loaded = True
+        self._apply_skip_filter()
+        self._update_chapter_status()
+        self._refresh_validation()
+        self._update_summary()
+
+    @staticmethod
+    def _set_item_enabled(item: QListWidgetItem, enabled: bool) -> None:
+        flags = item.flags()
+        if enabled:
+            flags |= Qt.ItemIsEnabled
+        else:
+            flags &= ~Qt.ItemIsEnabled
+        item.setFlags(flags)
+
+    @staticmethod
+    def _item_enabled(item: QListWidgetItem) -> bool:
+        return bool(item.flags() & Qt.ItemIsEnabled)
+
+    def _apply_skip_filter(self) -> None:
+        skip = self.skip_completed_check.isChecked()
+        self.chapter_list.blockSignals(True)
+        for index in range(self.chapter_list.count()):
+            item = self.chapter_list.item(index)
+            completed = bool(item.data(CHAPTER_DONE_ROLE))
+            self._set_item_enabled(item, not (skip and completed))
+            if completed:
+                item.setCheckState(Qt.Unchecked if skip else Qt.Checked)
+        self.chapter_list.blockSignals(False)
+
+    def _on_skip_completed_changed(self, *_) -> None:
+        self._apply_skip_filter()
+        self._update_chapter_status()
+        self._refresh_validation()
+        self._update_summary()
+
+    def _set_all_chapters_checked(self, checked: bool) -> None:
+        self.chapter_list.blockSignals(True)
+        for index in range(self.chapter_list.count()):
+            item = self.chapter_list.item(index)
+            if self._item_enabled(item):
+                item.setCheckState(Qt.Checked if checked else Qt.Unchecked)
+        self.chapter_list.blockSignals(False)
+        self._update_chapter_status()
+        self._refresh_validation()
+        self._update_summary()
+
+    def _on_chapter_item_changed(self, *_) -> None:
+        self._update_chapter_status()
+        self._refresh_validation()
+        self._update_summary()
+
+    def _selected_chapter_ids(self) -> list[str]:
+        selected = []
+        for index in range(self.chapter_list.count()):
+            item = self.chapter_list.item(index)
+            if self._item_enabled(item) and item.checkState() == Qt.Checked:
+                selected.append(str(item.data(CHAPTER_ID_ROLE)))
+        return selected
+
+    def _update_chapter_status(self) -> None:
+        total = self.chapter_list.count()
+        if not total:
+            if self._chapters_loaded:
+                self.chapter_status.setText("该单元没有章节")
+            return
+        done = sum(
+            1
+            for index in range(total)
+            if bool(self.chapter_list.item(index).data(CHAPTER_DONE_ROLE))
+        )
+        self.chapter_status.setText(
+            "共 %d 章，已选 %d 章（已完成 %d 章）"
+            % (total, len(self._selected_chapter_ids()), done)
+        )
+
+    def _chapter_summary_text(self) -> str:
+        if not self._chapters_loaded:
+            return "全部章节"
+        total = self.chapter_list.count()
+        if not total:
+            return "无章节"
+        return "已选 %d / %d 章" % (len(self._selected_chapter_ids()), total)
+
     def _current_mode(self) -> TaskMode:
         return TaskMode.ACCURACY if self.accuracy_card.radio.isChecked() else TaskMode.TIME
 
@@ -445,12 +654,24 @@ class ConfigPage(QWidget):
         if course_id is None:
             self.unit_combo.addItem("全部单元", 0)
             self.unit_combo.blockSignals(False)
+            self._reset_chapters("选择课程与单元后加载章节。")
             self._update_summary()
             return
         self.unit_combo.addItem("单元加载中…", 0)
         self.unit_combo.blockSignals(False)
+        self._reset_chapters("等待单元列表…")
         self._update_summary()
         self.units_requested.emit(str(course_id))
+
+    def _reset_chapters(self, message: str) -> None:
+        self.chapter_list.blockSignals(True)
+        self.chapter_list.clear()
+        self.chapter_list.blockSignals(False)
+        self._chapters_loaded = False
+        self._pending_chapters = None
+        self.chapter_status.setText(message)
+        self._refresh_validation()
+        self._update_summary()
 
     def _finish_refresh(self) -> None:
         self.refresh_button.setEnabled(self._editable)
@@ -515,6 +736,7 @@ class ConfigPage(QWidget):
         self.unit_combo.blockSignals(False)
         self._refresh_validation()
         self._update_summary()
+        self._request_chapters()
 
     def set_prep_error(self, message: str) -> None:
         self._load_error = message
@@ -522,6 +744,7 @@ class ConfigPage(QWidget):
         self.course_combo.clear()
         self.course_combo.addItem("课程加载失败，修改账号后重试", None)
         self.course_combo.blockSignals(False)
+        self._reset_chapters("等待课程信息…")
         self._finish_refresh()
         self.store.add_log("error", "课程", message)
 
@@ -543,6 +766,12 @@ class ConfigPage(QWidget):
         if self.course_combo.currentData() is None:
             errors["course"] = "请填写账号并刷新课程"
 
+        if self._chapters_loaded:
+            if self.chapter_list.count() == 0:
+                errors["chapters"] = "该单元没有章节"
+            elif not self._selected_chapter_ids():
+                errors["chapters"] = "请至少选择一个章节"
+
         mode = self._current_mode()
         if mode is TaskMode.ACCURACY and not self.accuracy_fixed_radio.isChecked():
             if self.accuracy_min_spin.value() > self.accuracy_max_spin.value():
@@ -558,6 +787,7 @@ class ConfigPage(QWidget):
         self._show_error(self.username_error, errors.get("username"))
         self._show_error(self.password_error, errors.get("password"))
         self._show_error(self.course_error, errors.get("course") or self._load_error)
+        self._show_error(self.chapter_error, errors.get("chapters"))
         self._show_error(self.param_error, errors.get("param"))
         self._mark_error(self.username_edit, "username" in errors)
         self._mark_error(self.password_edit, "password" in errors)
@@ -611,6 +841,8 @@ class ConfigPage(QWidget):
             course_id=str(self.course_combo.currentData()),
             course_name=course_name,
             unit_index=int(self.unit_combo.currentData() or 0),
+            chapter_ids=self._selected_chapter_ids() if self._chapters_loaded else [],
+            skip_completed=self.skip_completed_check.isChecked(),
             accuracy=RangeParam(
                 mode="fixed" if self.accuracy_fixed_radio.isChecked() else "random",
                 fixed=self.accuracy_fixed_spin.value(),
@@ -640,6 +872,11 @@ class ConfigPage(QWidget):
             self.course_combo,
             self.refresh_button,
             self.unit_combo,
+            self.skip_completed_check,
+            self.chapters_reload_button,
+            self.chapters_all_button,
+            self.chapters_none_button,
+            self.chapter_list,
             self.accuracy_fixed_radio,
             self.accuracy_random_radio,
             self.duration_fixed_radio,
@@ -667,6 +904,8 @@ class ConfigPage(QWidget):
         self.duration_fixed_spin.setValue(30)
         self.duration_min_spin.setValue(10)
         self.duration_max_spin.setValue(30)
+        self.skip_completed_check.setChecked(True)
+        self._reset_chapters("选择课程与单元后加载章节。")
         self._on_mode_changed()
         self._refresh_courses()
         self._apply_param_enabled()
