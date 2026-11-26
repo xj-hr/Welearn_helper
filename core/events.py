@@ -54,6 +54,8 @@ class ChapterEvent:
     status: str
     duration_ms: Optional[int] = None
     detail: str = ""
+    chapter_id: str = ""
+    executed: bool = True
 
 
 @dataclass(frozen=True)

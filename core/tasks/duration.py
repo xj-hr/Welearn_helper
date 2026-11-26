@@ -80,6 +80,7 @@ async def simulate_chapter(
             name=name,
             status=CHAPTER_RUNNING,
             detail="已学 : %s 将学 : %d" % (chapter.learntime, learning_time),
+            chapter_id=chapter.id,
         )
     )
     started = time.monotonic()
@@ -115,6 +116,7 @@ async def simulate_chapter(
                     name=name,
                     status=CHAPTER_FAILED,
                     detail="学习数据不正确",
+                    chapter_id=chapter.id,
                 )
             )
             return False
@@ -191,6 +193,7 @@ async def simulate_chapter(
             status=CHAPTER_SUCCESS,
             duration_ms=duration_ms,
             detail="模拟 %d 秒" % learning_time,
+            chapter_id=chapter.id,
         )
     )
     return True
@@ -237,6 +240,7 @@ def _select_chapters(
                     name=chapter.location or chapter.id,
                     status=CHAPTER_SKIPPED,
                     detail="已完成",
+                    chapter_id=chapter.id,
                 )
             )
             continue
@@ -304,13 +308,34 @@ async def run_duration(
                     http, meta, chapter, learning_time, emit, cancel, sleep
                 )
             except CancelledError:
-                emit(ChapterEvent(name=name, status=CHAPTER_CANCELLED, detail="任务已取消"))
+                emit(
+                    ChapterEvent(
+                        name=name,
+                        status=CHAPTER_CANCELLED,
+                        detail="任务已取消",
+                        chapter_id=chapter.id,
+                    )
+                )
                 raise
             except SecurityCheckError as exc:
-                emit(ChapterEvent(name=name, status=CHAPTER_FAILED, detail=str(exc)))
+                emit(
+                    ChapterEvent(
+                        name=name,
+                        status=CHAPTER_FAILED,
+                        detail=str(exc),
+                        chapter_id=chapter.id,
+                    )
+                )
                 raise
             except Exception as exc:
-                emit(ChapterEvent(name=name, status=CHAPTER_FAILED, detail=str(exc)))
+                emit(
+                    ChapterEvent(
+                        name=name,
+                        status=CHAPTER_FAILED,
+                        detail=str(exc),
+                        chapter_id=chapter.id,
+                    )
+                )
                 ok = False
 
             if ok:

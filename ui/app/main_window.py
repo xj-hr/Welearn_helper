@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import os
 from datetime import datetime
+from pathlib import Path
 
 from PySide6.QtCore import Qt, QTimer
 from PySide6.QtWidgets import (
@@ -83,7 +84,10 @@ class MainWindow(QMainWindow):
         self.setMinimumSize(1040, 660)
 
         self.store = TaskStore(self)
-        self.client = CoreRunner(self)
+        history_path = (
+            Path(settings_path).with_name("history.json") if settings_path else None
+        )
+        self.client = CoreRunner(self, history_path=history_path)
         self._closing = False
         self._close_timer = None
         self._queue_running = False
@@ -302,6 +306,7 @@ class MainWindow(QMainWindow):
 
         self.config_page.start_requested.connect(self._start_task)
         self.config_page.queue_start_requested.connect(self._start_queue)
+        self.config_page.account_changed.connect(self._update_account)
         self.monitor_page.pause_requested.connect(self._pause_task)
         self.monitor_page.resume_requested.connect(self._resume_task)
         self.monitor_page.stop_requested.connect(self._stop_task)
@@ -311,6 +316,8 @@ class MainWindow(QMainWindow):
         self.pause_button.clicked.connect(self._pause_task)
         self.resume_button.clicked.connect(self._resume_task)
         self.stop_button.clicked.connect(self._stop_task)
+
+        self._update_account(self.config_page.username_edit.text())
 
     # ---- 导航与状态 ----
 
@@ -345,12 +352,12 @@ class MainWindow(QMainWindow):
                 QApplication.beep()
 
     def _on_config_changed(self, *_) -> None:
-        self._update_account()
+        self._update_account(self.store.config.username)
 
-    def _update_account(self) -> None:
-        username = self.store.config.username
-        if username:
-            self.account_chip.setText(f"账号 {mask_username(username)}")
+    def _update_account(self, username: str = "") -> None:
+        name = (username or "").strip()
+        if name:
+            self.account_chip.setText(f"账号 {mask_username(name)}")
         else:
             self.account_chip.setText("账号 未配置")
 
@@ -467,6 +474,13 @@ class MainWindow(QMainWindow):
         }:
             self.store.add_log("error", "任务", "任务线程意外结束")
             self.store.set_state(TaskState.FAILED)
+
+        if self.store.state in {
+            TaskState.COMPLETED,
+            TaskState.FAILED,
+            TaskState.CANCELLED,
+        }:
+            self.config_page.reload_history()
 
         if not self._queue_running:
             return

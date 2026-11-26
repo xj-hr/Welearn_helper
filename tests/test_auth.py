@@ -156,6 +156,47 @@ class LoginTest(unittest.TestCase):
             session.login("u123", "p123")
         self.assertEqual(len(http.raw.calls), 1)
 
+    def test_prelogin_callback_means_already_logged_in(self):
+        session, http, events = build_session(
+            [
+                FakeResponse(
+                    headers={
+                        "Location": "http://welearn.sflep.com/user/loginredirect.aspx"
+                    }
+                )
+            ]
+        )
+
+        session.login("u123", "p123")
+
+        self.assertEqual(len(http.raw.calls), 1)
+        self.assertEqual(http.raw.calls[0]["url"], PRELOGIN_URL)
+        messages = [event.message for event in events.events]
+        self.assertIn("登录成功（会话已存在）", messages)
+
+    def test_retry_after_callback_timeout_uses_existing_session(self):
+        session, http, events = build_session(
+            [
+                FakeResponse(headers={"Location": LOCATION}),
+                FakeResponse(payload={"code": 0, "data": "/next"}),
+                TimeoutError("callback timeout"),
+                FakeResponse(
+                    headers={
+                        "Location": "https://welearn.sflep.com/user/loginredirect.aspx"
+                    }
+                ),
+            ]
+        )
+
+        session.login("u123", "p123")
+
+        calls = http.raw.calls
+        self.assertEqual(len(calls), 4)
+        self.assertEqual([call["method"] for call in calls].count("POST"), 1)
+        messages = [event.message for event in events.events]
+        self.assertTrue(any("网络异常" in message for message in messages))
+        self.assertIn("登录成功（会话已存在）", messages)
+
     def test_invalid_json(self):
         session, _, _ = build_session(
             [

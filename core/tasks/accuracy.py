@@ -154,6 +154,7 @@ def _submit_chapter(
             status=status,
             detail="正确率:%3s%%  方式1:%s!!!  方式2:%s!!!"
             % (crate, "成功" if way1_ok else "失败", "成功" if way2_ok else "失败"),
+            chapter_id=chapter.id,
         )
     )
     return way1_ok, way2_ok
@@ -243,23 +244,50 @@ def run_accuracy(
                 _pause_boundary(pause, cancel, emit)
 
                 if not chapter.isvisible:
-                    emit(ChapterEvent(name=name, status=CHAPTER_SKIPPED, detail="未开放"))
+                    emit(
+                        ChapterEvent(
+                            name=name,
+                            status=CHAPTER_SKIPPED,
+                            detail="未开放",
+                            chapter_id=chapter.id,
+                            executed=False,
+                        )
+                    )
                     advance()
                     continue
 
                 if chapter.is_completed:
-                    emit(ChapterEvent(name=name, status=CHAPTER_SUCCESS, detail="已完成"))
+                    emit(
+                        ChapterEvent(
+                            name=name,
+                            status=CHAPTER_SUCCESS,
+                            detail="已完成",
+                            chapter_id=chapter.id,
+                            executed=False,
+                        )
+                    )
                     advance()
                     continue
 
-                emit(ChapterEvent(name=name, status=CHAPTER_RUNNING))
+                emit(
+                    ChapterEvent(
+                        name=name, status=CHAPTER_RUNNING, chapter_id=chapter.id
+                    )
+                )
                 crate = _pick_accuracy(config.accuracy, rng)
                 try:
                     way1_ok, way2_ok = _submit_chapter(http, meta, chapter, crate, emit, cancel)
                 except (CancelledError, SecurityCheckError):
                     raise
                 except Exception as exc:
-                    emit(ChapterEvent(name=name, status=CHAPTER_FAILED, detail=str(exc)))
+                    emit(
+                        ChapterEvent(
+                            name=name,
+                            status=CHAPTER_FAILED,
+                            detail=str(exc),
+                            chapter_id=chapter.id,
+                        )
+                    )
                     way1_ok, way2_ok = False, False
 
                 if way1_ok:

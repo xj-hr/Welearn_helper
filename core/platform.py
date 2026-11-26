@@ -17,6 +17,8 @@ PRELOGIN_URL = (
     WELEARN_BASE + "/user/prelogin.aspx"
     "?loginret=http://welearn.sflep.com/user/loginredirect.aspx"
 )
+# prelogin 在会话已登录时直接跳回该回调，不再返回 code_challenge/state
+LOGIN_CALLBACK_MARKER = "loginredirect.aspx"
 LOGIN_URL = SSO_BASE + "/idsvr/account/login"
 SSO_CALLBACK_PREFIX = SSO_BASE + "/idsvr"
 AUTHORIZE_CALLBACK_PATH = "/connect/authorize/callback"

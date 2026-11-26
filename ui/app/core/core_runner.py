@@ -27,6 +27,7 @@ from core.course import (  # noqa: E402
     list_units,
     load_meta,
 )
+from core.history import HistoryStore  # noqa: E402
 from core.errors import (  # noqa: E402
     AuthError,
     CancelledError,
@@ -35,6 +36,8 @@ from core.errors import (  # noqa: E402
     WelearnError,
 )
 from core.events import (  # noqa: E402
+    CHAPTER_FAILED,
+    CHAPTER_SUCCESS,
     LIFECYCLE_CANCELLED,
     LIFECYCLE_COMPLETED,
     LIFECYCLE_FAILED,
@@ -106,6 +109,15 @@ class _RunnerWorker(QThread):
         elif isinstance(event, ProgressEvent):
             runner.progress_changed.emit(event.done, event.total)
         elif isinstance(event, ChapterEvent):
+            chapter_id = getattr(event, "chapter_id", "")
+            executed = bool(getattr(event, "executed", True))
+            if chapter_id and executed:
+                if event.status == CHAPTER_SUCCESS:
+                    if chapter_id not in runner._executed_ids:
+                        runner._executed_ids.append(chapter_id)
+                    runner._executed_succeeded += 1
+                elif event.status == CHAPTER_FAILED:
+                    runner._executed_failed += 1
             log_line(
                 "info",
                 "章节",
@@ -386,7 +398,7 @@ class CoreRunner(QObject):
     summary_ready = Signal(object)
     finished = Signal(int)
 
-    def __init__(self, parent=None, session_factory=None, sleep=None) -> None:
+    def __init__(self, parent=None, session_factory=None, sleep=None, history_path=None) -> None:
         super().__init__(parent)
         self._session = None
         self._login_user = ""
@@ -394,7 +406,12 @@ class CoreRunner(QObject):
         self._password = ""
         self._session_factory = session_factory or create_session
         self._sleep = sleep or asyncio.sleep
+        self._history = HistoryStore(history_path)
+        self._executed_ids = []
+        self._executed_succeeded = 0
+        self._executed_failed = 0
         self._worker: Optional[_RunnerWorker] = None
+        self._pending_query = None
         self._cancel = CancelToken()
         self._pause = PauseGate()
         self._terminal_seen = threading.Event()
@@ -410,15 +427,11 @@ class CoreRunner(QObject):
     # ---- 查询 ----
 
     def prepare(self, username: str, password: str) -> None:
-        if self._busy():
-            return
         self._username = username
         self._password = password
-        self._start_worker("courses")
+        self._start_or_queue("courses", None)
 
     def request_units(self, course_id: str) -> None:
-        if self._busy():
-            return
         if not self._username:
             self.prep_failed.emit("CONFIG_INVALID", "请先填写账号并刷新课程")
             return
@@ -427,11 +440,9 @@ class CoreRunner(QObject):
             password=self._password,
             course_id=str(course_id),
         )
-        self._start_worker("units", config)
+        self._start_or_queue("units", config)
 
     def request_chapters(self, course_id: str, unit_index: int) -> None:
-        if self._busy():
-            return
         if not self._username:
             self.prep_failed.emit("CONFIG_INVALID", "请先填写账号并刷新课程")
             return
@@ -441,7 +452,7 @@ class CoreRunner(QObject):
             course_id=str(course_id),
             unit_index=int(unit_index),
         )
-        self._start_worker("chapters", config)
+        self._start_or_queue("chapters", config)
 
     # ---- 执行器接口 ----
 
@@ -475,6 +486,7 @@ class CoreRunner(QObject):
     def shutdown(self) -> None:
         self.request_stop()
         self._shutting_down = True
+        self._pending_query = None
         if self._worker is not None:
             # 线程仍在收尾：由 _on_done 关闭会话，避免关闭正在使用的会话
             return
@@ -494,8 +506,19 @@ class CoreRunner(QObject):
     def _busy(self) -> bool:
         return self._worker is not None and self._worker.isRunning()
 
+    def _start_or_queue(self, mode: str, config) -> None:
+        """空闲时立即执行；忙碌时只保留最后一次查询，避免请求被静默丢弃。"""
+        if self._busy():
+            self._pending_query = (mode, config)
+            return
+        self._start_worker(mode, config)
+
     def _start_worker(self, mode: str, config=None) -> None:
         self._shutting_down = False
+        if mode in ("time", "accuracy"):
+            self._executed_ids = []
+            self._executed_succeeded = 0
+            self._executed_failed = 0
         worker = _RunnerWorker(self, mode, config)
         worker.done.connect(lambda code, w=worker: self._on_done(w, code))
         worker.finished.connect(worker.deleteLater)
@@ -503,8 +526,26 @@ class CoreRunner(QObject):
         worker.start()
 
     def _on_done(self, worker: _RunnerWorker, code: int) -> None:
-        if self._worker is worker:
+        is_current = self._worker is worker
+        if is_current:
             self._worker = None
         if self._shutting_down:
             self._close_session()
         self.finished.emit(code)
+        if is_current:
+            mode = getattr(worker, "mode", "")
+            config = getattr(worker, "config", None)
+            if mode in ("time", "accuracy") and config is not None:
+                self._history.remember_result(
+                    config.username,
+                    config.course_id,
+                    config.unit_index,
+                    mode,
+                    list(self._executed_ids),
+                    self._executed_succeeded,
+                    self._executed_failed,
+                )
+        if is_current and not self._shutting_down and self._pending_query is not None:
+            mode, config = self._pending_query
+            self._pending_query = None
+            self._start_worker(mode, config)

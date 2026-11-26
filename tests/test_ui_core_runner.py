@@ -1,4 +1,7 @@
+import tempfile
 import unittest
+from pathlib import Path
+from unittest.mock import patch
 
 from tests.qt_support import HAS_QT, ensure_app
 
@@ -34,6 +37,8 @@ class CoreRunnerTest(unittest.TestCase):
     def setUp(self):
         self.runner = None
         self.session = None
+        self.tmp = tempfile.TemporaryDirectory()
+        self.history_path = Path(self.tmp.name) / "history.json"
         self.finished = []
         self.courses = []
         self.units = []
@@ -49,6 +54,7 @@ class CoreRunnerTest(unittest.TestCase):
             self.runner.shutdown()
             self.runner.deleteLater()
         self.app.processEvents()
+        self.tmp.cleanup()
 
     def _pump(self, ms: int) -> None:
         loop = QEventLoop()
@@ -69,7 +75,11 @@ class CoreRunnerTest(unittest.TestCase):
     def _make_runner(self, responses):
         session = RecordingHttp(responses)
         self.session = session
-        runner = CoreRunner(session_factory=lambda: session, sleep=fast_sleep)
+        runner = CoreRunner(
+            session_factory=lambda: session,
+            sleep=fast_sleep,
+            history_path=self.history_path,
+        )
         runner.courses_ready.connect(self.courses.append)
         runner.units_ready.connect(self.units.append)
         runner.chapters_ready.connect(self.chapter_lists.append)
@@ -147,6 +157,14 @@ class CoreRunnerTest(unittest.TestCase):
         self.assertEqual(self.chapters[-1].status, "success")
         self.assertEqual(self.summaries[-1].succeeded, 1)
 
+        from core.history import HistoryStore
+
+        record = HistoryStore(self.history_path).get("u", "295", 1, "time")
+        self.assertIsNotNone(record)
+        self.assertEqual(record.executed_ids, ["9001"])
+        self.assertEqual(record.succeeded, 1)
+        self.assertEqual(record.failed, 0)
+
     def test_request_chapters(self):
         responses = self._login_responses() + [
             FakeResponse(payload={"clist": [{"cid": 295, "name": "课程", "per": 25}]}),
@@ -188,6 +206,30 @@ class CoreRunnerTest(unittest.TestCase):
         self.assertEqual([item["id"] for item in payload["items"]], ["9001", "9002"])
         self.assertFalse(payload["items"][0]["completed"])
         self.assertTrue(payload["items"][1]["completed"])
+
+    def test_busy_query_is_queued_and_replayed(self):
+        runner = self._make_runner([])
+        runner._username = "u"
+        runner._password = "p"
+
+        with patch.object(runner, "_busy", return_value=True):
+            runner.request_chapters("295", 1)
+
+        self.assertEqual(runner._pending_query[0], "chapters")
+        self.assertEqual(runner._pending_query[1].unit_index, 1)
+
+        worker = object()
+        runner._worker = worker
+        started = []
+        with patch.object(
+            runner,
+            "_start_worker",
+            side_effect=lambda mode, config=None: started.append((mode, config)),
+        ):
+            runner._on_done(worker, 0)
+
+        self.assertEqual(started[0][0], "chapters")
+        self.assertIsNone(runner._pending_query)
 
     def test_prepare_auth_failure(self):
         responses = [

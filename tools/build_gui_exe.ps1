@@ -66,14 +66,28 @@ try {
     }
 } finally {
     if ($proc -and -not $proc.HasExited) { Stop-Process -Id $proc.Id -Force }
-    # PyInstaller 单文件会派生子进程，按路径结束，避免占用 exe
-    Get-Process -Name "WelearnHelper-GUI" -ErrorAction SilentlyContinue |
-        Where-Object { $_.Path -eq $exe } | Stop-Process -Force
+    # PyInstaller 单文件会派生子进程，按路径结束并等待句柄释放
+    for ($i = 0; $i -lt 10; $i++) {
+        $left = Get-Process -Name "WelearnHelper-GUI" -ErrorAction SilentlyContinue |
+            Where-Object { $_.Path -eq $exe }
+        if (-not $left) { break }
+        $left | Stop-Process -Force -ErrorAction SilentlyContinue
+        Start-Sleep -Seconds 1
+    }
     $env:APPDATA = $oldAppData
     $env:QT_QPA_PLATFORM = $oldQt
 }
 
-Copy-Item $exe (Join-Path $root "WelearnHelper-GUI.exe") -Force
+$target = Join-Path $root "WelearnHelper-GUI.exe"
+for ($i = 0; $i -lt 10; $i++) {
+    try {
+        Copy-Item $exe $target -Force
+        break
+    } catch {
+        if ($i -eq 9) { throw }
+        Start-Sleep -Seconds 1
+    }
+}
 $item = Get-Item (Join-Path $root "WelearnHelper-GUI.exe")
 $hash = (Get-FileHash $item.FullName -Algorithm SHA256).Hash
 Write-Output ("WelearnHelper-GUI.exe {0} bytes {1} sha256={2}" -f $item.Length, $item.LastWriteTime.ToString("yyyy-MM-dd HH:mm:ss"), $hash)

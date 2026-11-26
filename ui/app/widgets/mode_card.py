@@ -45,7 +45,6 @@ class ModeCard(QFrame):
     def mousePressEvent(self, event) -> None:
         if self.isEnabled():
             self.radio.setChecked(True)
-            self.clicked.emit(self.mode)
         super().mousePressEvent(event)
 
     def _sync_selected(self, checked: bool) -> None:

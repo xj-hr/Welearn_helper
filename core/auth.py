@@ -116,6 +116,11 @@ class WelearnSession:
             code_challenge = params.get("code_challenge", "")
             state = params.get("state", "")
             if not code_challenge or not state:
+                if platform.LOGIN_CALLBACK_MARKER in location.lower():
+                    # 上一轮登录已在服务端建立会话（常见于回调跳转超时后重试），
+                    # 此时 prelogin 直接跳回 loginret，不再下发授权参数。
+                    self._log(LOG_SUCCESS, "登录成功（会话已存在）")
+                    return
                 raise PlatformChangedError("预登录跳转参数缺失")
 
             rturl = (

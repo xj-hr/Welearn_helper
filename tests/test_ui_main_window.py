@@ -55,6 +55,14 @@ class MainWindowTest(unittest.TestCase):
         self.window.store.set_config(make_config())
         self.assertIn("2***1", self.window.account_chip.text())
 
+    def test_account_chip_follows_username_input(self):
+        self.window.config_page.blockSignals(False)
+        self.window.config_page.username_edit.setText("20230002")
+        self.assertIn("2***2", self.window.account_chip.text())
+
+        self.window.config_page.username_edit.clear()
+        self.assertEqual(self.window.account_chip.text(), "账号 未配置")
+
     def test_pause_button_visible_for_both_modes(self):
         self.window.store.set_config(make_config(TaskMode.TIME))
         self.window.store.set_state(TaskState.RUNNING)

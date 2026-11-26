@@ -129,6 +129,13 @@ class AccuracyRunTest(unittest.TestCase):
             [event.status for event in chapter_events],
             ["running", "success", "success", "skipped"],
         )
+        self.assertEqual(
+            [event.chapter_id for event in chapter_events],
+            ["9001", "9001", "9002", "9003"],
+        )
+        self.assertTrue(chapter_events[1].executed)
+        self.assertFalse(chapter_events[2].executed)
+        self.assertFalse(chapter_events[3].executed)
         progress = [event for event in self.events.events if isinstance(event, ProgressEvent)]
         self.assertEqual(progress[-1].done, 3)
         self.assertEqual(progress[-1].total, 0)

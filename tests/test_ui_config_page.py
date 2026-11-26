@@ -5,6 +5,8 @@ from pathlib import Path
 from tests.qt_support import HAS_QT, ensure_app
 
 if HAS_QT:
+    from PySide6.QtCore import Qt
+
     from app.core.contract import TaskMode
     from app.core.store import TaskStore
     from app.pages.config_page import ConfigPage
@@ -240,6 +242,248 @@ class ConfigPageTest(unittest.TestCase):
 
         self.assertIsNone(self.page.build_config(show_errors=True))
         self.assertIn("请至少选择一个章节", self.page.chapter_error.text())
+
+    # ---- 实测问题回归 ----
+
+    def test_mode_card_switch_refreshes_param_and_summary(self):
+        self.page.time_card.radio.setChecked(True)
+
+        self.assertEqual(self.page.param_stack.currentIndex(), 1)
+        self.assertEqual(self.page.summary_type.text(), "学习时长")
+        self.assertEqual(self.page.summary_param.text(), "30 秒 · 固定")
+
+        self.page.accuracy_card.radio.setChecked(True)
+        self.assertEqual(self.page.param_stack.currentIndex(), 0)
+        self.assertEqual(self.page.summary_type.text(), "完成度与正确率")
+
+    def test_chapter_buttons_disabled_until_loaded(self):
+        self.fill_account()
+        self.load_target()
+        self.page.unit_combo.setCurrentIndex(1)
+
+        self.assertFalse(self.page.chapters_all_button.isEnabled())
+        self.assertFalse(self.page.chapters_none_button.isEnabled())
+
+        self.page.set_chapters(
+            {
+                "course_id": "295",
+                "unit_index": 1,
+                "items": [
+                    {
+                        "id": "9001",
+                        "name": "A",
+                        "unit_index": 1,
+                        "unit_name": "Unit 01",
+                        "completed": False,
+                        "visible": True,
+                    }
+                ],
+            }
+        )
+
+        self.assertTrue(self.page.chapters_all_button.isEnabled())
+        self.assertEqual(self.page.summary_chapters.text(), "已选 1 / 1 章")
+
+    def test_stale_all_unit_payload_keeps_current_unit_scope(self):
+        self.fill_account()
+        self.page.set_courses(COURSES)
+        self.page.set_units(UNITS)
+        self.page.set_chapters(
+            {
+                "course_id": "295",
+                "unit_index": 0,
+                "items": [
+                    {
+                        "id": "9001",
+                        "name": "A",
+                        "unit_index": 1,
+                        "unit_name": "Unit 01",
+                        "completed": False,
+                        "visible": True,
+                    },
+                    {
+                        "id": "9101",
+                        "name": "B",
+                        "unit_index": 2,
+                        "unit_name": "Unit 02",
+                        "completed": False,
+                        "visible": True,
+                    },
+                ],
+            }
+        )
+        self.assertEqual(self.page.summary_chapters.text(), "已选 2 / 2 章")
+
+        self.page.unit_combo.setCurrentIndex(1)
+        self.assertEqual(self.page.chapter_list.count(), 0)
+        self.assertEqual(self.page.summary_chapters.text(), "全部章节")
+
+        # 迟到的全部单元结果不得覆盖当前单元
+        self.page.set_chapters(
+            {
+                "course_id": "295",
+                "unit_index": 0,
+                "items": [
+                    {
+                        "id": "9101",
+                        "name": "B",
+                        "unit_index": 2,
+                        "unit_name": "Unit 02",
+                        "completed": False,
+                        "visible": True,
+                    }
+                ],
+            }
+        )
+        self.assertEqual(self.page.chapter_list.count(), 0)
+        self.assertEqual(self.page.summary_chapters.text(), "全部章节")
+
+        self.page.set_chapters(
+            {
+                "course_id": "295",
+                "unit_index": 1,
+                "items": [
+                    {
+                        "id": "9001",
+                        "name": "A",
+                        "unit_index": 1,
+                        "unit_name": "Unit 01",
+                        "completed": False,
+                        "visible": True,
+                    }
+                ],
+            }
+        )
+        self.assertEqual(self.page.chapter_list.count(), 1)
+        self.assertEqual(self.page.summary_chapters.text(), "已选 1 / 1 章")
+
+    def test_account_change_signal_emits_username(self):
+        received = []
+        self.page.blockSignals(False)
+        self.page.account_changed.connect(received.append)
+
+        self.page.username_edit.setText("20230001")
+
+        self.assertEqual(received[-1], "20230001")
+
+    def test_select_all_reenables_completed_chapters(self):
+        self.fill_account()
+        self.load_target()
+        self.page.unit_combo.setCurrentIndex(1)
+        self.page.set_chapters(
+            {
+                "course_id": "295",
+                "unit_index": 1,
+                "items": [
+                    {
+                        "id": "9001",
+                        "name": "A",
+                        "unit_index": 1,
+                        "unit_name": "Unit 01",
+                        "completed": True,
+                        "visible": True,
+                    },
+                    {
+                        "id": "9002",
+                        "name": "B",
+                        "unit_index": 1,
+                        "unit_name": "Unit 01",
+                        "completed": True,
+                        "visible": True,
+                    },
+                ],
+            }
+        )
+        self.assertTrue(self.page.skip_completed_check.isChecked())
+        self.assertEqual(self.page.summary_chapters.text(), "已选 0 / 2 章")
+
+        self.page.chapters_all_button.click()
+
+        self.assertFalse(self.page.skip_completed_check.isChecked())
+        self.assertEqual(self.page.summary_chapters.text(), "已选 2 / 2 章")
+        config = self.page.build_config(show_errors=True)
+        self.assertEqual(config.chapter_ids, ["9001", "9002"])
+
+    # ---- 按类型记录 ----
+
+    def _two_chapter_payload(self):
+        return {
+            "course_id": "295",
+            "unit_index": 1,
+            "items": [
+                {
+                    "id": "9001",
+                    "name": "A",
+                    "unit_index": 1,
+                    "unit_name": "Unit 01",
+                    "completed": False,
+                    "visible": True,
+                },
+                {
+                    "id": "9002",
+                    "name": "B",
+                    "unit_index": 1,
+                    "unit_name": "Unit 01",
+                    "completed": True,
+                    "visible": True,
+                },
+            ],
+        }
+
+    def _prepare_two_chapters(self):
+        self.fill_account()
+        self.load_target()
+        self.page.unit_combo.setCurrentIndex(1)
+        self.page.set_chapters(self._two_chapter_payload())
+
+    def _selected_ids(self):
+        return self.page._selected_chapter_ids()
+
+    def test_selection_and_skip_are_per_type(self):
+        self._prepare_two_chapters()
+        self.assertTrue(self.page.skip_completed_check.isChecked())
+        self.assertEqual(self._selected_ids(), ["9001"])
+
+        self.page.time_card.radio.setChecked(True)
+        self.page.skip_completed_check.setChecked(False)
+        self.page.chapter_list.item(1).setCheckState(Qt.Checked)
+        self.assertEqual(self._selected_ids(), ["9001", "9002"])
+
+        self.page.accuracy_card.radio.setChecked(True)
+        self.assertTrue(self.page.skip_completed_check.isChecked())
+        self.assertEqual(self._selected_ids(), ["9001"])
+
+        self.page.time_card.radio.setChecked(True)
+        self.assertFalse(self.page.skip_completed_check.isChecked())
+        self.assertEqual(self._selected_ids(), ["9001", "9002"])
+
+    def test_executed_marker_and_skip_follow_mode(self):
+        self._prepare_two_chapters()
+        self.page.history.remember_result("20230001", "295", 1, "time", ["9001"], 1, 0)
+        self.page.reload_history()
+
+        self.page.time_card.radio.setChecked(True)
+        self.assertIn("本类型已执行", self.page.chapter_list.item(0).text())
+        self.assertNotIn("本类型已执行", self.page.chapter_list.item(1).text())
+        self.assertFalse(self.page._item_enabled(self.page.chapter_list.item(0)))
+        self.assertIn("成功 1", self.page.summary_last.text())
+
+        self.page.accuracy_card.radio.setChecked(True)
+        self.assertNotIn("本类型已执行", self.page.chapter_list.item(0).text())
+        self.assertTrue(self.page._item_enabled(self.page.chapter_list.item(0)))
+        self.assertEqual(self.page.summary_last.text(), "—")
+
+    def test_queue_shows_last_result(self):
+        self._prepare_two_chapters()
+        self.page.history.remember_result(
+            "20230001", "295", 1, "time", ["9999"], 1, 0
+        )
+        self.page.time_card.radio.setChecked(True)
+
+        self.page._enqueue_current()
+
+        self.assertEqual(self.page.queue_list.count(), 1)
+        self.assertIn("上次 成功1/失败0", self.page.queue_list.item(0).text())
 
 
 if __name__ == "__main__":
