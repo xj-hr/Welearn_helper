@@ -1,7 +1,7 @@
 # 缺陷追踪
 
 更新：2026-11-26
-代码基线：`c0baaf2`（D17）+ 工作区 D12 改动
+代码基线：`7afc561`（D12）+ 工作区 D7 改动
 关联文档：交接快照见 `README.md`；工作规则见 `AGENTS.md`
 
 ## 状态定义
@@ -33,14 +33,14 @@
 | D4 | P1 | 正确率成功判定用方式1（`setscoinfo`），与文档要求的方式2（`savescoinfo`）不一致，且丢失分项统计 | `core/tasks/accuracy.py:95-123`、`:209-213`；`docs/core-api-design.md:304`；`legacy/welearn_accuracy.py:215-240` | 已确认修复 |
 | D5 | P1 | CLI 输出未对齐：心跳行缺失、单单元结束提示缺失、正确率汇总格式不同 | `legacy/welearn_time.py:347-352`、`:387`、`:393-400`；`core/cli.py:93-108`、`:181-205`、`:299-319`；`docs/core-api-design.md:403` | 已确认修复 |
 | D6 | P2 | sidecar 停止正确率任务使用 `os._exit` 强退，跳过清理与后续事件 | `ui_sidecar.py:74-88`、`:107`、`:555-576`、`:589-599`、`:665-673` | 已确认修复 |
-| D7 | P2 | 课程序号输入 0 时 `courses[-1]` 选中最后一门课程 | `core/cli.py:107-112`、`:196-201` | 待修 |
+| D7 | P2 | 课程序号输入 0 时 `courses[-1]` 选中最后一门课程 | `core/cli.py:126-134`、`:236-244` | 已确认修复 |
 | D8 | P2 | 登录重定向未解析相对 `Location`（当前平台返回绝对地址，未触发） | `core/auth.py:170-181` | 待修（未验证） |
 | D9 | P2 | prelogin 跳转参数按 `split("&")[4]/[6]` 位置硬编码 | `core/auth.py:109-114` | 待修 |
 | D10 | P2 | 仅登录有退避重试，课程与章节请求无重试 | `core/http.py:45-72`；`core/auth.py:79-98` | 待修 |
 | D11 | P3 | 异步流程内调用同步 HTTP，`concurrency=0` 为名义并发且阻塞事件循环 | `core/tasks/duration.py:68-73` | 待修 |
 | D12 | P3 | 取消仅在章节每秒循环与章节间检查，请求阻塞期间不可中断 | `core/cancel.py:63-79`；`core/tasks/duration.py:68-144`；`core/tasks/accuracy.py:73-100` | 已确认修复 |
 | D13 | P3 | `_terminal_seen` 跨线程读写无同步（代码分析，未复现） | `ui/app/core/core_runner.py:78`、`:199-201` | 待修（未复现） |
-| D14 | P3 | 文档漂移：测试数仍写 95（实际 110），`core/cli.py` 注释称入口未切换 | `AGENTS.md:75`；`docs/core-api-design.md:400`；`core/cli.py:1-5` | 待修 |
+| D14 | P3 | 文档漂移：测试数仍写 95（实际 112），`core/cli.py` 注释称入口未切换 | `AGENTS.md:75`；`docs/core-api-design.md:400`；`core/cli.py:1-5` | 待修 |
 | D15 | P3 | `requirement.txt` 含无用依赖：`typing`（标准库，PyPI 包已弃用）、`bs4`（全仓库无引用） | `requirement.txt:3-4` | 待修 |
 | D16 | P3 | 测试缺口：`tests/` 无 `ui_sidecar` 协议用例（仅超时包装用例），CLI 输出无黄金文件对比 | `tests/` 文件清单 | 待修 |
 | D17 | P3 | 正确率章节行格式与旧版不同：`detail` 不含正确率数值，旧版为 `正确率:100%  方式1:成功!!!  方式2:成功!!!` | `core/tasks/accuracy.py:114-123`；`core/cli.py:285-287`；`legacy/welearn_accuracy.py:214-240` | 已确认修复 |
@@ -270,3 +270,25 @@ PY39_SYNTAX_OK
 ```
 
 结论：D12 已确认修复。
+
+### D7 课程序号 0 校验
+
+| 项 | 内容 |
+|---|---|
+| 根因 | `courses[course_index - 1]` 在输入 0 时取 `courses[-1]`，静默选中最后一门课程 |
+| 修复 | 时长与正确率入口均改为显式范围校验 `1 <= index <= len(courses)`，越界输出「课程序号异常」并返回退出码 2（`core/cli.py:126-134`、`:236-244`） |
+| 测试 | `tests/test_cli.py` 时长与正确率各新增一个「序号 0 拒绝」用例 |
+| 范围 | 仅修 core CLI；`legacy/` 未改，sidecar 代答始终传合法序号 |
+
+确认证据（2026-11-26，WSL）：
+
+```text
+$ python3 -m unittest discover -s tests -t .
+Ran 112 tests in 3.192s
+OK
+
+$ python3 <py39 语法检查>
+PY39_SYNTAX_OK
+```
+
+结论：D7 已确认修复。

@@ -95,6 +95,20 @@ class TimeCliTest(unittest.TestCase):
         self.assertIn("格式异常", "\n".join(self.lines))
 
     @patch("core.cli._login")
+    @patch("core.cli.list_courses")
+    def test_course_index_zero_rejected(self, list_courses, login):
+        list_courses.return_value = [Course(id="295", name="课程", percent=25)]
+
+        code = run_time_cli(
+            ask=answers(["u", "p", "0"]),
+            out=self.out,
+            http=self.http,
+        )
+
+        self.assertEqual(code, 2)
+        self.assertIn("课程序号异常", "\n".join(self.lines))
+
+    @patch("core.cli._login")
     def test_auth_error_mapping(self, login):
         login.side_effect = AuthError("账号或密码错误")
         code = run_time_cli(ask=answers(["u", "p"]), out=self.out, http=self.http)
@@ -107,6 +121,20 @@ class AccuracyCliTest(unittest.TestCase):
         self.lines = []
         self.out = self.lines.append
         self.http = object()
+
+    @patch("core.cli._login")
+    @patch("core.cli.list_courses")
+    def test_course_index_zero_rejected(self, list_courses, login):
+        list_courses.return_value = [Course(id="295", name="课程", percent=25)]
+
+        code = run_accuracy_cli(
+            ask=answers(["u", "p", "0"]),
+            out=self.out,
+            http=self.http,
+        )
+
+        self.assertEqual(code, 2)
+        self.assertIn("课程序号异常", "\n".join(self.lines))
 
     @patch("core.cli._login")
     @patch("core.cli.list_courses")

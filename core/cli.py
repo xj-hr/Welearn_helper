@@ -125,10 +125,13 @@ def run_time_cli(
 
             try:
                 course_index = int(ask("\n请输入需要刷时长的课程id（id为上方[]内的序号）: "))
-                course = courses[course_index - 1]
-            except (ValueError, IndexError):
+            except ValueError:
                 out("课程序号异常")
                 return EXIT_CONFIG
+            if course_index < 1 or course_index > len(courses):
+                out("课程序号异常")
+                return EXIT_CONFIG
+            course = courses[course_index - 1]
 
             meta = load_meta(http, course.id)
             units = list_units(http, meta)
@@ -232,10 +235,13 @@ def run_accuracy_cli(
 
         try:
             order = int(ask("\n请输入需要完成的课程序号（上方[]内的数字）: "))
-            course = courses[order - 1]
-        except (ValueError, IndexError):
+        except ValueError:
             out("课程序号异常")
             return EXIT_CONFIG
+        if order < 1 or order > len(courses):
+            out("课程序号异常")
+            return EXIT_CONFIG
+        course = courses[order - 1]
 
         out("-" * 51)
         out("获取单元中...")
