@@ -1,4 +1,5 @@
 import io
+import json
 import unittest
 
 import ui_sidecar as sidecar
@@ -77,6 +78,75 @@ class StoppableSessionTest(unittest.TestCase):
 
         self.assertTrue(sidecar.CONTROL.stop)
         self.assertIn('"state": "stopping"', buffer.getvalue())
+
+
+class ProtocolTest(unittest.TestCase):
+    """sidecar stdin/stdout JSON 协议的最小覆盖。"""
+
+    def setUp(self):
+        self.buffer = io.StringIO()
+        self.original_stdout = sidecar._STDOUT
+        sidecar._STDOUT = self.buffer
+        self.original_session = sidecar._session
+        sidecar._session = None
+
+    def tearDown(self):
+        sidecar._STDOUT = self.original_stdout
+        sidecar._session = self.original_session
+        sidecar.CONTROL.active = False
+        sidecar.CONTROL.mode = ""
+        sidecar.CONTROL.stop = False
+        sidecar.CONTROL.pause = False
+
+    def events(self):
+        return [
+            json.loads(line)
+            for line in self.buffer.getvalue().splitlines()
+            if line.strip()
+        ]
+
+    def test_emit_json_line_schema(self):
+        sidecar._emit("log", level="info", source="测试", message="ok")
+
+        event = self.events()[-1]
+        self.assertEqual(event["v"], 1)
+        self.assertEqual(event["type"], "log")
+        self.assertIn("ts", event)
+        self.assertEqual(event["message"], "ok")
+
+    def test_validate_config_missing_fields(self):
+        self.assertIsNone(sidecar._validate_config({}))
+
+        event = self.events()[-1]
+        self.assertEqual(event["type"], "error")
+        self.assertEqual(event["code"], "CONFIG_INVALID")
+
+    def test_validate_config_normalizes_range(self):
+        config = sidecar._validate_config(
+            {
+                "username": "u",
+                "password": "p",
+                "mode": "time",
+                "course_id": "295",
+                "unit_index": 1,
+                "duration": {"mode": "random", "min": 5, "max": 3},
+            }
+        )
+
+        self.assertIsNotNone(config)
+        self.assertEqual(config["duration"]["mode"], "random")
+        self.assertEqual(config["duration"]["min"], 3)
+        self.assertEqual(config["duration"]["max"], 5)
+
+    def test_prepare_requires_credentials(self):
+        sidecar._handle_prepare({})
+
+        self.assertEqual(self.events()[-1]["code"], "CONFIG_INVALID")
+
+    def test_units_requires_login(self):
+        sidecar._handle_units({"course_id": "295"})
+
+        self.assertEqual(self.events()[-1]["code"], "CONFIG_INVALID")
 
 
 if __name__ == "__main__":

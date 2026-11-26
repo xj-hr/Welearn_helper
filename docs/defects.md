@@ -1,7 +1,7 @@
 # 缺陷追踪
 
 更新：2026-11-26
-代码基线：`f2b897f`（D8）+ 工作区 D9 改动
+代码基线：`c5a2142`（D9）+ 工作区 D10、D14–D16 改动
 关联文档：交接快照见 `README.md`；工作规则见 `AGENTS.md`
 
 ## 状态定义
@@ -36,13 +36,13 @@
 | D7 | P2 | 课程序号输入 0 时 `courses[-1]` 选中最后一门课程 | `core/cli.py:126-134`、`:236-244` | 已确认修复 |
 | D8 | P2 | 登录重定向未解析相对 `Location`（当前平台返回绝对地址，未触发） | `core/auth.py:168-186` | 已确认修复 |
 | D9 | P2 | prelogin 跳转参数按 `split("&")[4]/[6]` 位置硬编码 | `core/auth.py:110-118` | 已确认修复 |
-| D10 | P2 | 仅登录有退避重试，课程与章节请求无重试 | `core/http.py:45-72`；`core/auth.py:79-98` | 待修 |
+| D10 | P2 | 仅登录有退避重试，课程与章节请求无重试 | `core/http.py:45-89`；`ui/app/core/core_runner.py:116-152`；`core/cli.py:114`、`:222` | 已确认修复 |
 | D11 | P3 | 异步流程内调用同步 HTTP，`concurrency=0` 为名义并发且阻塞事件循环 | `core/tasks/duration.py:68-73` | 待修 |
 | D12 | P3 | 取消仅在章节每秒循环与章节间检查，请求阻塞期间不可中断 | `core/cancel.py:63-79`；`core/tasks/duration.py:68-144`；`core/tasks/accuracy.py:73-100` | 已确认修复 |
 | D13 | P3 | `_terminal_seen` 跨线程读写无同步（代码分析，未复现） | `ui/app/core/core_runner.py:78`、`:199-201` | 待修（未复现） |
-| D14 | P3 | 文档漂移：测试数仍写 95（实际 116），`core/cli.py` 注释称入口未切换 | `AGENTS.md:75`；`docs/core-api-design.md:400`；`core/cli.py:1-5` | 待修 |
-| D15 | P3 | `requirement.txt` 含无用依赖：`typing`（标准库，PyPI 包已弃用）、`bs4`（全仓库无引用） | `requirement.txt:3-4` | 待修 |
-| D16 | P3 | 测试缺口：`tests/` 无 `ui_sidecar` 协议用例（仅超时包装用例），CLI 输出无黄金文件对比 | `tests/` 文件清单 | 待修 |
+| D14 | P3 | 文档漂移：测试数仍写 95（实际 127），`core/cli.py` 注释称入口未切换 | `AGENTS.md:76`；`docs/core-api-design.md:409`；`core/cli.py:1-5` | 已确认修复 |
+| D15 | P3 | `requirement.txt` 含无用依赖：`asyncio`/`typing`（标准库）、`bs4`（无引用） | `requirement.txt:1-5` | 已确认修复 |
+| D16 | P3 | 测试缺口：`tests/` 无 `ui_sidecar` 协议用例，CLI 输出无黄金文件对比 | `tests/test_ui_sidecar.py`、`tests/test_cli_golden.py`、`tests/golden/` | 已确认修复 |
 | D17 | P3 | 正确率章节行格式与旧版不同：`detail` 不含正确率数值，旧版为 `正确率:100%  方式1:成功!!!  方式2:成功!!!` | `core/tasks/accuracy.py:114-123`；`core/cli.py:285-287`；`legacy/welearn_accuracy.py:214-240` | 已确认修复 |
 
 ## 已修复确认记录
@@ -336,3 +336,70 @@ PY39_SYNTAX_OK
 ```
 
 结论：D9 已确认修复。
+
+### D10 业务请求有界重试
+
+| 项 | 内容 |
+|---|---|
+| 根因 | `HttpClient` 无重试，仅登录通过 `LoginPolicy` 退避；课程与章节请求遇到一次瞬时网络错误即失败 |
+| 修复 | `HttpClient` 增加 `retry_attempts`/`retry_delay`（默认 0，`core/http.py:45-89`）；GUI 与 CLI 任务客户端启用 2 次、间隔 0.5 秒（`core_runner.py:116-152`、`core/cli.py:114`、`:222`）；登录改用 0 重试客户端，避免与 `LoginPolicy` 叠加 |
+| 测试 | `tests/test_http.py` 4 项：GET/POST 重试成功、默认不重试、重试耗尽后报错 |
+| 限制 | 仅重试传输异常，响应体业务错误不重试；POST 依赖平台接口的状态设置语义，重复提交风险低但未在真实任务验证 |
+
+确认证据（2026-11-26，WSL）：
+
+```text
+$ python3 -m unittest discover -s tests -t .
+Ran 120 tests in 3.215s
+OK
+
+$ python3 <py39 语法检查>
+PY39_SYNTAX_OK
+
+$ python3 -m compileall -q ui ui_sidecar.py
+UI_COMPILE_OK
+```
+
+结论：D10 已确认修复。
+
+### D14 文档漂移
+
+| 项 | 内容 |
+|---|---|
+| 漂移项 | `AGENTS.md` 仍写 63 core + 32 UI；`docs/core-api-design.md` 仍写 95 个测试；`core/cli.py` 注释称入口未切换 |
+| 修复 | 更新 `AGENTS.md:76`、`docs/core-api-design.md:3`、`:409`、`core/cli.py:1-5`；测试数更新为 127（90 core/CLI/sidecar + 37 UI） |
+| 说明 | 本次同步 D10–D16 后的实际状态 |
+
+### D15 依赖清理
+
+| 项 | 内容 |
+|---|---|
+| 根因 | `requirement.txt` 含 `asyncio`、`typing`（标准库，PyPI 同名包已弃用）与 `bs4`（全仓库无引用） |
+| 修复 | 仅保留 `tls_client`；`requests` 亦无代码引用，一并移除，由 pip 按 `tls_client` 依赖解析 |
+| 验证 | `grep` 确认无 `requests`/`bs4` 导入；`typing` 仅作为标准库导入 |
+| 限制 | Docker 镜像未重新构建验证 |
+
+### D16 测试缺口
+
+| 项 | 内容 |
+|---|---|
+| sidecar 协议 | `tests/test_ui_sidecar.py` 新增 `ProtocolTest` 5 项：JSON 行结构、配置校验、范围归一化、缺凭据、未登录拉单元 |
+| CLI 黄金输出 | 新增 `tests/test_cli_golden.py` 与 `tests/golden/cli_time_output.txt`、`cli_accuracy_output.txt`，覆盖时长与正确率全流程输出 |
+| 归一化 | 心跳行按 `<HEARTBEAT>` 归一化，避免 `time.monotonic()` 抖动导致偶发失败 |
+| 限制 | 未覆盖真实 `stdin` 读取循环与子进程协议往返 |
+
+确认证据（2026-11-26，WSL）：
+
+```text
+$ python3 -m unittest discover -s tests -t .
+Ran 127 tests in 3.069s
+OK
+
+$ python3 <py39 语法检查>
+PY39_SYNTAX_OK
+
+$ python3 -m compileall -q ui ui_sidecar.py
+UI_COMPILE_OK
+```
+
+结论：D14、D15、D16 已确认修复。

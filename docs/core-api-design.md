@@ -1,6 +1,6 @@
 # 阶段 2：Core API 设计文档
 
-状态：W1–W5 已完成：CLI 与 GUI 均使用 `core`，旧脚本归档到 `legacy/` 供 sidecar 回退；登录阻塞已解除，待完成真实账号回归与 CLI 逐行比对
+状态：W1–W6 已完成，D0–D12、D17 已确认修复：CLI 与 GUI 均使用 `core`，旧脚本归档到 `legacy/` 供 sidecar 回退；真实登录已恢复，CLI 输出逐行对齐已完成
 依据：[ui-architecture.md](ui-architecture.md) §7.7、§9 阶段 2，以及 `welearn_time.py`、`welearn_accuracy.py` 现有实现
 约束：运行时含 Dockerfile 的 Python 3.9；core 不得使用 3.10+ 语法，不新增第三方依赖
 
@@ -156,7 +156,13 @@ def create_session() -> tls_client.Session: ...
 def generate_cipher_text(password: str) -> Tuple[str, int]: ...
 
 class HttpClient:
-    def __init__(self, session, sink: EventSink) -> None: ...
+    def __init__(
+        self,
+        session,
+        timeout: float = 15.0,
+        retry_attempts: int = 0,
+        retry_delay: float = 0.5,
+    ) -> None: ...
     def get(self, url: str, **kwargs) -> Any: ...
     def post(self, url: str, **kwargs) -> Any: ...
 ```
@@ -166,6 +172,7 @@ class HttpClient:
 1. 合并两份完全相同的 `generate_cipher_text` 与 `login` 加密流程。
 2. 捕获 `requests`/`tls_client` 异常并转换为 `NetworkError`。
 3. 保留原始重定向打印行为：以 `LogEvent(debug)` 输出，CLI 适配层决定是否显示。
+4. 业务请求支持有界重试：GUI/CLI 任务客户端使用 2 次；登录使用 0 次重试，保留 `LoginPolicy` 的退避语义。
 
 测试注入点：`HttpClient` 接受任意具有 `get/post` 的对象；`tests/fakes.py` 提供 `RecordingHttp`，按顺序记录 `(method, url, params, data, headers)`。
 
@@ -399,7 +406,7 @@ CLI 的事件转 `print` 需逐条对齐现有文案（含 `printline()` 的 51 
 
 | 项 | 结果 |
 |---|---|
-| 全量测试 | 95 个通过（63 core / CLI + 32 UI） |
+| 全量测试 | 127 个通过（90 core/CLI/sidecar + 37 UI） |
 | WSLg 验收 | 通过：MainWindow + CoreRunner + 假会话，四页截图与任务完成态正常 |
 | 真实登录 | 已解除阻塞：根因为 `generate_cipher_text` 取整括号错误（`ts` 与校验余数不一致），修复后实测登录返回 `code=0`；core 与 `legacy/` 同步修正 |
 | CLI 离线对比 | 已对齐：心跳行、单单元结束提示、正确率汇总、结束横幅空行与缩进；残余差异为正确率章节行不含正确率数值（D17） |

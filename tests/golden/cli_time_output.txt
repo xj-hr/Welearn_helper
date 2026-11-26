@@ -1,0 +1,37 @@
+请输入用户名=>请输入密码=>[id: 1]  完成度  25%  课程
+
+请输入需要刷时长的课程id（id为上方[]内的序号）: 
+
+
+[id: 0]  按顺序刷全部单元学习时长
+[id: 1]  Unit 01  U1
+
+
+
+请选择要刷时长的单元id（id为上方[]内的序号，输入0为刷全部单元）： 
+
+模式1:每个练习增加指定学习时长，请直接输入时间
+如:希望每个练习增加30秒，则输入 30
+
+模式2:每个练习增加随机时长，请输入时间上下限并用英文逗号隔开
+如:希望每个练习增加10～30秒，则输入 10,30
+
+
+
+请严格按照以上格式输入: 章节 : Unit 1 › A
+已学 : 00:00:00 将学 : 30
+<HEARTBEAT><HEARTBEAT><HEARTBEAT><HEARTBEAT><HEARTBEAT><HEARTBEAT><HEARTBEAT><HEARTBEAT><HEARTBEAT><HEARTBEAT><HEARTBEAT><HEARTBEAT><HEARTBEAT><HEARTBEAT><HEARTBEAT><HEARTBEAT><HEARTBEAT><HEARTBEAT><HEARTBEAT><HEARTBEAT><HEARTBEAT><HEARTBEAT><HEARTBEAT><HEARTBEAT><HEARTBEAT><HEARTBEAT><HEARTBEAT><HEARTBEAT><HEARTBEAT><HEARTBEAT><HEARTBEAT><HEARTBEAT><HEARTBEAT><HEARTBEAT><HEARTBEAT><HEARTBEAT><HEARTBEAT><HEARTBEAT>运行结束!!
+错误: 0 个
+
+
+
+**********  Created By Avenshy & SSmJaE  **********
+                Version : 0.3.0
+   基于GPL3.0，完全开源，免费，禁止二次倒卖或商用
+   https://www.github.com/Avenshy/WELearnToSleeep
+                仅供学习，勿滥用
+***************************************************
+
+
+
+

@@ -73,7 +73,7 @@
 
 ## 5. UI 专项约束
 
-- 阶段边界：阶段 2 已完成（W1–W5）。CLI 与 GUI 均使用 `core`；`welearn_*.py` 为薄壳，旧实现归档 `legacy/`；63 个 core 单测与 32 个 UI 单测通过。真实登录恢复后需完成 CLI 输出逐行比对。
+- 阶段边界：阶段 2 已完成（W1–W6），D0–D12、D17 已确认修复。CLI 与 GUI 均使用 `core`；`welearn_*.py` 为薄壳，旧实现归档 `legacy/`；当前 127 个测试通过（90 core/CLI/sidecar + 37 UI）。真实登录已恢复，CLI 输出逐行对齐已完成（D5）。
 - 技术栈：PySide6 原生控件 + QSS；不引入 qfluentwidgets 等组件库。
 - 解耦：`ui/` 不得 import `welearn_time` 或 `welearn_accuracy`；跨层通信只通过 `contract.py` 定义的契约。
 - 状态机：按钮显隐与表单可编辑性只由 `TaskState` 推导，禁止页面各自判断。
