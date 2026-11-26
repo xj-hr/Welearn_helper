@@ -33,6 +33,8 @@
 | `ui/app/core/output_parser.py` | 脚本输出行重组与章节解析，禁止依赖 Qt | 可改 |
 | `ui/app/core/sim_runner.py` | 模拟事件流，不发网络请求 | 可改，但不得引入网络调用 |
 | `ui/app/theme.py` | 设计令牌与 QSS | 新增颜色必须在此登记 |
+| `assets/` | 应用图标等打包资源 | 新增资源需与构建脚本同步 |
+| `release/` | 发布产物（exe、说明、许可证、校验文件） | 构建生成，产物不入库 |
 | `README.md` | 新会话交接与状态快照 | 每次任务结束更新「交接快照」与「近期变更」 |
 | `docs/ui-architecture.md` | 架构基线 | 可改，须与代码保持一致 |
 | `docs/defects.md` | 缺陷追踪与修复确认记录 | 状态变更须附命令与输出证据 |
@@ -57,6 +59,8 @@
 | 启动 CLI | `python main.py`（当前 Windows 解释器未装脚本依赖，未验证） |
 | 重建 Windows exe | `powershell -ExecutionPolicy Bypass -File tools/build_exe.ps1`（临时 venv 安装 `requirement.txt` 与 PyInstaller，产物自检后覆盖 `main.exe` 与 `dist/main.exe`） |
 | 重建 GUI exe | `powershell -ExecutionPolicy Bypass -File tools/build_gui_exe.ps1`（临时 venv 安装 `requirements-ui.txt` 与 PyInstaller，无头启动自检后覆盖根目录 `WelearnHelper-GUI.exe`；需支持 PySide6 6.12.0 的 Python） |
+| 重建 GUI 发布包 | `powershell -ExecutionPolicy Bypass -File tools/build_gui_release.ps1 -Python <3.12 解释器>`（读取 `APP_VERSION`，嵌入 `assets/app.ico` 与版本资源，产物写 `release/WelearnHelper-GUI-<版本>-win64/` 并生成 SHA256） |
+| 重新生成应用图标 | `python3 tools/make_icon.py`（需 Pillow，仅生成 `assets/app.ico`，不进入运行时依赖） |
 | 构建 Docker 镜像 | `bash tools/build_docker.sh [tag]`（需 docker CLI；本机 WSL 未启用集成，改用 Windows `docker.exe build -t welearn-helper:<日期> .`） |
 
 验证脚本写到系统临时目录，不留在仓库内。

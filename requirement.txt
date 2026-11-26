@@ -1,2 +1,2 @@
-tls_client
+tls_client==1.0.1
 typing_extensions

@@ -16,14 +16,14 @@ WeLearn 平台（上海外语教育出版社）课程辅助工具，提供 CLI �
 |---|---|
 | 更新日期 | 2026-11-27 |
 | 分支 | `main` |
-| 最新提交 | `16adec2 feat: 按任务类型记录执行状态并修复 GUI 与登录问题（D21-D23）`（本次 `docs:` 提交为其后续） |
+| 最新提交 | `138924f docs: 同步按类型执行记录、D21-D23 与交接快照` |
 | 最新代码提交 | `16adec2 feat: 按任务类型记录执行状态并修复 GUI 与登录问题（D21-D23）` |
 | 同步状态 | 已推送至 `fork/main`（`xj-hr/Welearn_helper`）；`origin/main` 因账号 `xj-hr` 无写权限（403）未同步 |
-| 工作区 | 干净 |
+| 工作区 | 有未提交改动（`assets/`、`tools/build_gui_release.ps1`、`release/`、`requirement.txt`、`README.md`、`AGENTS.md`、`.gitignore`） |
 | 测试 | 195 个通过（1 个真实冒烟默认跳过，WSL Python 3.12.3）；Python 3.9 容器 195 个通过（50 个 UI 用例跳过）；CI run `45813138898` 成功；GUI exe 深色模式模拟与窗口截图验证通过 |
 | 阶段 | 阶段 2 W1–W6 完成；D0–D23 全部确认修复；23 条限制无待优化项（已解决 18、已缓解 3、已接受 2） |
-| 当前阻塞 | 无；`origin` 写权限缺失，已改用 fork 远端 |
-| 下一步 | 如需合入上游，在 fork 发起 PR 或申请 `origin` 写权限 |
+| 当前阻塞 | 发布前需提交构建材料并打 `v0.4.0` tag；干净 Windows 机器验证未执行 |
+| 下一步 | 在无 Python 的干净 Windows 环境执行发布验证清单，完成后提交并打 tag |
 
 ## 快速开始
 
@@ -35,7 +35,7 @@ WeLearn 平台（上海外语教育出版社）课程辅助工具，提供 CLI �
 | Windows 解释器 | `python` 为 msys64 3.14.6，无 pip，未验证可运行 |
 | 脚本依赖 | `requirement.txt`：`tls_client`、`typing_extensions` |
 | GUI 依赖 | PySide6 6.12.0，仅用于 `ui/`；安装见 `requirements-ui.txt`（含 `requirement.txt`） |
-| 打包 | 一键启动 `WelearnHelper-GUI.exe`（GUI，双击即用，无需本机 Python）；`一键启动.bat`；`main.exe` 与 `dist/main.exe` 为 2026-11-26 重建的 CLI 产物；Docker 镜像 `welearn-helper:20261126`/`:latest` |
+| 打包 | 根目录 `WelearnHelper-GUI.exe` 为开发构建；发布包由 `tools/build_gui_release.ps1` 生成到 `release/WelearnHelper-GUI-0.4.0-win64/`（含图标、版本资源、SHA256 与 GPLv3 材料）；`一键启动.bat`；`main.exe` 与 `dist/main.exe` 为 2026-11-26 重建的 CLI 产物；Docker 镜像 `welearn-helper:20261126`/`:latest` |
 
 ### 命令（优先 WSL）
 
@@ -47,8 +47,9 @@ WeLearn 平台（上海外语教育出版社）课程辅助工具，提供 CLI �
 | UI 编译检查 | `python3 -m compileall -q ui ui_sidecar.py` |
 | 启动 CLI | `python main.py` 或双击 `一键启动.bat` |
 | 启动 GUI（WSLg） | `DISPLAY=:0 python3 ui/main.py` |
-| 启动 GUI（双击） | 运行根目录 `WelearnHelper-GUI.exe`，无需 Python 环境；首次启动需解压单文件包，会略慢 |
+| 启动 GUI（双击） | 运行根目录 `WelearnHelper-GUI.exe`；分发给他人使用 `release/WelearnHelper-GUI-0.4.0-win64/WelearnHelper-GUI.exe`，无需 Python 环境；首次启动需解压单文件包，会略慢 |
 | 重建 GUI exe | `powershell -ExecutionPolicy Bypass -File tools/build_gui_exe.ps1`（临时 venv 安装 `requirements-ui.txt` 与 PyInstaller；需支持 PySide6 6.12.0 的 Python） |
+| 重建 GUI 发布包 | `powershell -ExecutionPolicy Bypass -File tools/build_gui_release.ps1 -Python <3.12 解释器>`（读取 `APP_VERSION`，嵌入 `assets/app.ico` 与版本资源，产物写入 `release/` 并输出 SHA256） |
 | 重建 Windows exe | `powershell -ExecutionPolicy Bypass -File tools/build_exe.ps1` |
 | 构建 Docker 镜像 | `bash tools/build_docker.sh [tag]`；本机 WSL 未启用 docker 集成，改用 Windows `docker.exe build -t welearn-helper:<日期> .` |
 | 无图形验证 | `QT_QPA_PLATFORM=offscreen python3 <测试脚本>` |
@@ -102,6 +103,7 @@ WeLearn 平台（上海外语教育出版社）课程辅助工具，提供 CLI �
 
 | 日期 | 内容 |
 |---|---|
+| 2026-11-27 | 新增 GUI 发布封装：设计并嵌入「手账 + 朱印对勾」图标（`assets/app.ico`，16–256 共 7 尺寸），补充 Windows 版本资源 0.4.0 与发布构建脚本 `tools/build_gui_release.ps1`，产物 `release/WelearnHelper-GUI-0.4.0-win64/`（54,519,818 字节，SHA256 `C1902B78…4E07A`）；锁定 `tls_client==1.0.1` 避免构建漂移；生成使用说明、CHANGELOG、GPLv3 与源码说明并打包 ZIP |
 | 2026-11-27 | 新增按任务类型的执行记录（`core/history.py` → `history.json`，按账号/课程/单元/类型隔离）：章节显示「本类型已执行」，跳过判定与勾选按类型独立，切换类型恢复上次选择，摘要新增「上次执行」，队列项显示对应类型上次结果；`ChapterEvent` 增加 `chapter_id/executed`，正确率任务中平台已完成章节不计入执行记录。195 项测试通过；重新打包 `WelearnHelper-GUI.exe`（56,764,624 字节，SHA256 `3DD57C6A…C7B157`） |
 | 2026-11-27 | 修复全部章节已完成时「全选」无响应（D23）：「跳过已完成章节」会将条目全部置灰，现全选检测到无可用项时自动关闭该过滤并完成全选，摘要同步更新。新增 1 项用例（185 项通过）；重新打包 `WelearnHelper-GUI.exe`（56,753,282 字节，SHA256 `1A727A4A…97D812`） |
 | 2026-11-27 | 修复登录回调超时导致的「预登录跳转参数缺失」（D22）：登录 POST 后跟随 `loginredirect.aspx` 超时，重试时 prelogin 直接跳回回调；现识别为已登录并继续，失效时由 reauth/relogin 重建会话。新增 2 项登录用例（184 项通过）；重新打包 `WelearnHelper-GUI.exe`（56,753,447 字节，SHA256 `788BF231…36ECC1`） |
