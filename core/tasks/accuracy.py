@@ -62,6 +62,7 @@ def _submit_chapter(
     chapter: Chapter,
     crate: str,
     emit: EventSink,
+    cancel: CancelToken,
 ) -> Tuple[bool, bool]:
     scoid = chapter.id
     headers = {
@@ -69,6 +70,7 @@ def _submit_chapter(
         "?cid=%s&classid=%s&sco=%s" % (meta.cid, meta.classid, scoid)
     }
 
+    cancel.raise_if_cancelled()
     http.post(
         AJAX_URL,
         data={
@@ -80,6 +82,7 @@ def _submit_chapter(
         headers=headers,
     )
 
+    cancel.raise_if_cancelled()
     response = http.post(
         AJAX_URL,
         data={
@@ -94,6 +97,7 @@ def _submit_chapter(
     )
     way1_ok = '"ret":0' in response.text
 
+    cancel.raise_if_cancelled()
     response = http.post(
         AJAX_URL,
         data={
@@ -208,7 +212,7 @@ def run_accuracy(
                 emit(ChapterEvent(name=name, status=CHAPTER_RUNNING))
                 crate = _pick_accuracy(config.accuracy, rng)
                 try:
-                    way1_ok, way2_ok = _submit_chapter(http, meta, chapter, crate, emit)
+                    way1_ok, way2_ok = _submit_chapter(http, meta, chapter, crate, emit, cancel)
                 except CancelledError:
                     raise
                 except Exception as exc:

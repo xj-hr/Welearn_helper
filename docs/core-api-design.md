@@ -278,7 +278,7 @@ async def run_duration(
 1. `concurrency=0` 时复刻 `watcher()` 的 `asyncio.create_task` 全集并发，满足 CLI 行为一致。
 2. `concurrency=1` 时逐章节执行，GUI 暂停在章节边界立即生效。
 3. 并发模式请求暂停：不再启动新章节，等待在途章节结束后发出 `paused`。
-4. 取消：每章每秒检查；已发出 `savescoinfo` 的章节保持已完成状态，不做回滚。
+4. 取消：等待按 0.2 秒分段检查；在途请求不可中断，最长等待一次请求超时（15 秒）；已发出 `savescoinfo` 的章节保持已完成状态，不做回滚。
 
 ### 3.9 `core/tasks/accuracy.py`
 
@@ -299,7 +299,7 @@ def run_accuracy(
 2. `load_meta` → `list_units` → `list_chapters`（`unit_index == 0` 时遍历全部单元）。
 3. 逐章节判定：`isvisible == "false"` 跳过；`"未" in iscomplete` 提交；否则已完成。
 4. 章节提交固定三次 `POST`：`startsco160928` → `setscoinfo` → `savescoinfo160928`，请求体模板保持原字符串。
-5. 每章开始前检查取消令牌；不支持暂停。
+5. 每章开始前及每次提交请求前检查取消令牌；不支持暂停。
 
 统计口径：方式1（`setscoinfo`）与方式2（`savescoinfo`）均返回 `"ret":0` 才计章节成功；`SummaryEvent` 以 `succeeded/failed` 汇总章节结果，并以 `way1_succeeded/way1_failed/way2_succeeded/way2_failed` 保留分项计数；章节事件 `detail` 记录正确率数值与两种方式结果，格式对齐旧版。
 

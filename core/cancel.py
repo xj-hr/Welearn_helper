@@ -60,6 +60,22 @@ async def wait_at_boundary(
         await sleep(interval)
 
 
+async def sleep_cancellable(
+    cancel: CancelToken,
+    seconds: float,
+    sleep=asyncio.sleep,
+    interval: float = 0.2,
+) -> None:
+    """分段等待，取消后最多 interval 秒内抛出 CancelledError。"""
+    remaining = float(seconds)
+    while remaining > 0:
+        cancel.raise_if_cancelled()
+        step = min(interval, remaining)
+        await sleep(step)
+        remaining -= step
+    cancel.raise_if_cancelled()
+
+
 def wait_at_boundary_blocking(
     pause: PauseGate,
     cancel: CancelToken,

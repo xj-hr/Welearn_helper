@@ -18,6 +18,7 @@ from core.events import (
     SummaryEvent,
 )
 from core.http import HttpClient
+from core.cancel import sleep_cancellable
 from core.tasks.duration import (
     AJAX_URL,
     simulate_chapter,
@@ -355,6 +356,29 @@ class RunDurationTest(unittest.TestCase):
         self.assertIn(LIFECYCLE_PAUSING, kinds)
         self.assertIn(LIFECYCLE_PAUSED, kinds)
         self.assertGreaterEqual(kinds.count(LIFECYCLE_RUNNING), 2)
+
+
+class SleepCancellableTest(unittest.TestCase):
+    def test_cancel_during_sleep_raises(self):
+        cancel = _cancel()
+        calls = {"count": 0}
+
+        async def sleep(_seconds):
+            calls["count"] += 1
+            if calls["count"] == 2:
+                cancel.cancel()
+
+        with self.assertRaises(CancelledError):
+            asyncio.run(sleep_cancellable(cancel, 1.0, sleep=sleep))
+
+    def test_sleep_completes_without_cancel(self):
+        cancel = _cancel()
+
+        async def sleep(_seconds):
+            return None
+
+        asyncio.run(sleep_cancellable(cancel, 0.5, sleep=sleep))
+        self.assertFalse(cancel.cancelled)
 
 
 def _cancel():

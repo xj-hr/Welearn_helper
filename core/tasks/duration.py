@@ -12,7 +12,7 @@ import random
 import time
 from typing import List, Optional
 
-from ..cancel import CancelToken, PauseGate, wait_at_boundary
+from ..cancel import CancelToken, PauseGate, sleep_cancellable, wait_at_boundary
 from ..config import RangeParam, TaskConfig
 from ..course import Chapter, CourseMeta, list_chapters, list_units
 from ..errors import CancelledError, ConfigError, WelearnError
@@ -65,7 +65,7 @@ async def simulate_chapter(
     common_data = {"uid": meta.uid, "cid": meta.cid, "scoid": chapter.id}
     headers = {"Referer": CHAPTER_REFERER}
 
-    await sleep(REQUEST_INTERVAL)
+    await sleep_cancellable(cancel, REQUEST_INTERVAL, sleep)
     response = http.post(
         AJAX_URL,
         data={**common_data, "action": "getscoinfo_v7"},
@@ -73,7 +73,7 @@ async def simulate_chapter(
     )
 
     if "学习数据不正确" in response.text:
-        await sleep(REQUEST_INTERVAL)
+        await sleep_cancellable(cancel, REQUEST_INTERVAL, sleep)
         http.post(
             AJAX_URL,
             data={**common_data, "action": "startsco160928"},
@@ -114,7 +114,7 @@ async def simulate_chapter(
         total_time = "0"
         session_time = "0"
 
-    await sleep(REQUEST_INTERVAL)
+    await sleep_cancellable(cancel, REQUEST_INTERVAL, sleep)
     http.post(
         AJAX_URL,
         data={
@@ -127,7 +127,7 @@ async def simulate_chapter(
     )
 
     for current_time in range(1, learning_time + 1):
-        await sleep(1)
+        await sleep_cancellable(cancel, 1, sleep)
         cancel.raise_if_cancelled()
         if current_time % KEEPALIVE_SECONDS == 0:
             http.post(
@@ -141,7 +141,7 @@ async def simulate_chapter(
                 headers=headers,
             )
 
-    await sleep(REQUEST_INTERVAL)
+    await sleep_cancellable(cancel, REQUEST_INTERVAL, sleep)
     http.post(
         AJAX_URL,
         data={

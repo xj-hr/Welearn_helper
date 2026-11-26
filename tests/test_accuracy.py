@@ -66,6 +66,21 @@ def post_actions(http):
     ]
 
 
+class _CancelOnAction(RecordingHttp):
+    """在指定 action 的响应返回后触发取消，模拟章节中途停止。"""
+
+    def __init__(self, responses, cancel, action):
+        super().__init__(responses)
+        self.cancel = cancel
+        self.action = action
+
+    def post(self, url, **kwargs):
+        response = super().post(url, **kwargs)
+        if (kwargs.get("data") or {}).get("action") == self.action:
+            self.cancel.cancel()
+        return response
+
+
 class AccuracyRunTest(unittest.TestCase):
     def setUp(self):
         self.events = EventCollector()
@@ -243,6 +258,27 @@ class AccuracyRunTest(unittest.TestCase):
         http = HttpClient(RecordingHttp(base_responses([])))
         with self.assertRaises(ConfigError):
             run_accuracy(http, make_config(unit_index=2), self.events)
+
+    def test_cancel_between_submission_requests(self):
+        from core.cancel import CancelToken
+
+        cancel = CancelToken()
+        responses = base_responses([chapter("9001", "A")]) + [
+            FakeResponse(text=""),
+            FakeResponse(text='{"ret":0}'),
+            FakeResponse(text='{"ret":0}'),
+        ]
+        http = HttpClient(_CancelOnAction(responses, cancel, "startsco160928"))
+
+        with self.assertRaises(CancelledError):
+            run_accuracy(http, make_config(), self.events, cancel)
+
+        self.assertEqual(post_actions(http), ["startsco160928"])
+        summaries = [
+            event for event in self.events.events if isinstance(event, SummaryEvent)
+        ]
+        self.assertTrue(summaries)
+        self.assertEqual(summaries[-1].succeeded, 0)
 
     def test_cancel_before_first_chapter(self):
         from core.cancel import CancelToken
