@@ -1,7 +1,7 @@
 # 缺陷追踪
 
 更新：2026-11-26
-代码基线：`c5a2142`（D9）+ 工作区 D10、D14–D16 改动
+代码基线：`047f479`（D14–D16）+ 工作区 D11、D13 改动
 关联文档：交接快照见 `README.md`；工作规则见 `AGENTS.md`
 
 ## 状态定义
@@ -37,9 +37,9 @@
 | D8 | P2 | 登录重定向未解析相对 `Location`（当前平台返回绝对地址，未触发） | `core/auth.py:168-186` | 已确认修复 |
 | D9 | P2 | prelogin 跳转参数按 `split("&")[4]/[6]` 位置硬编码 | `core/auth.py:110-118` | 已确认修复 |
 | D10 | P2 | 仅登录有退避重试，课程与章节请求无重试 | `core/http.py:45-89`；`ui/app/core/core_runner.py:116-152`；`core/cli.py:114`、`:222` | 已确认修复 |
-| D11 | P3 | 异步流程内调用同步 HTTP，`concurrency=0` 为名义并发且阻塞事件循环 | `core/tasks/duration.py:68-73` | 待修 |
-| D12 | P3 | 取消仅在章节每秒循环与章节间检查，请求阻塞期间不可中断 | `core/cancel.py:63-79`；`core/tasks/duration.py:68-144`；`core/tasks/accuracy.py:73-100` | 已确认修复 |
-| D13 | P3 | `_terminal_seen` 跨线程读写无同步（代码分析，未复现） | `ui/app/core/core_runner.py:78`、`:199-201` | 待修（未复现） |
+| D11 | P3 | 异步流程内调用同步 HTTP，`concurrency=0` 为名义并发且阻塞事件循环 | `core/tasks/duration.py:42-55`、`:82-170` | 已确认修复 |
+| D12 | P3 | 取消仅在章节每秒循环与章节间检查，请求阻塞期间不可中断 | `core/cancel.py:63-79`；`core/tasks/duration.py:82-170`；`core/tasks/accuracy.py:73-100` | 已确认修复 |
+| D13 | P3 | `_terminal_seen` 跨线程读写无同步（代码分析，未复现） | `ui/app/core/core_runner.py:8-10`、`:79-82`、`:236-239`、`:277`、`:319-322` | 已确认修复 |
 | D14 | P3 | 文档漂移：测试数仍写 95（实际 127），`core/cli.py` 注释称入口未切换 | `AGENTS.md:76`；`docs/core-api-design.md:409`；`core/cli.py:1-5` | 已确认修复 |
 | D15 | P3 | `requirement.txt` 含无用依赖：`asyncio`/`typing`（标准库）、`bs4`（无引用） | `requirement.txt:1-5` | 已确认修复 |
 | D16 | P3 | 测试缺口：`tests/` 无 `ui_sidecar` 协议用例，CLI 输出无黄金文件对比 | `tests/test_ui_sidecar.py`、`tests/test_cli_golden.py`、`tests/golden/` | 已确认修复 |
@@ -403,3 +403,38 @@ UI_COMPILE_OK
 ```
 
 结论：D14、D15、D16 已确认修复。
+
+### D11 同步请求阻塞事件循环
+
+| 项 | 内容 |
+|---|---|
+| 根因 | `simulate_chapter` 在 `async` 流程内直接调用同步 `http.post`，单请求最长 15 秒阻塞事件循环；`concurrency=0` 仅任务层并发 |
+| 修复 | 新增 `_post`（`core/tasks/duration.py:42-55`）：通过 `asyncio.to_thread` 在独立线程执行请求，并用进程内 `_HTTP_LOCK` 保持串行；请求顺序与会话安全不变，事件循环不再被阻塞 |
+| 效果 | 心跳上报、取消检查与暂停轮询可在请求期间继续响应 |
+| 测试 | `tests/test_duration.py` 新增「请求在非事件循环线程执行」用例 |
+| 限制 | 请求仍为串行，名义并发语义保留；在途请求不可中断（D12） |
+
+### D13 终态标记线程安全
+
+| 项 | 内容 |
+|---|---|
+| 根因 | `_terminal_seen` 布尔值在 worker 线程写入、主线程启动前重置，缺少同步语义 |
+| 修复 | 改为 `threading.Event`：worker 置位，`start_task` 启动前清除，判定用 `is_set()`（`ui/app/core/core_runner.py:8-10`、`:79-82`、`:236-239`、`:277`、`:319-322`） |
+| 测试 | 现有完成、失败、关闭用例覆盖；未新增并发压测 |
+| 说明 | D13 原为代码分析未复现，本次为防御性修复 |
+
+确认证据（2026-11-26，WSL）：
+
+```text
+$ python3 -m unittest discover -s tests -t .
+Ran 128 tests in 3.313s
+OK
+
+$ python3 <py39 语法检查>
+PY39_SYNTAX_OK
+
+$ python3 -m compileall -q ui ui_sidecar.py
+UI_COMPILE_OK
+```
+
+结论：D11、D13 已确认修复。

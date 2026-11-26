@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import asyncio
 import sys
+import threading
 from pathlib import Path
 from typing import Optional
 
@@ -76,7 +77,8 @@ class _RunnerWorker(QThread):
         elif isinstance(event, LifecycleEvent):
             state = _STATE_MAP.get(event.kind)
             if state is not None:
-                runner._terminal_seen = state in TERMINAL_STATES
+                if state in TERMINAL_STATES:
+                    runner._terminal_seen.set()
                 runner.state_changed.emit(state)
         elif isinstance(event, ProgressEvent):
             runner.progress_changed.emit(event.done, event.total)
@@ -232,8 +234,8 @@ class _RunnerWorker(QThread):
             self.runner.prep_failed.emit(code, message)
             return
         self.runner.error_raised.emit(code, message)
-        if terminal and not self.runner._terminal_seen:
-            self.runner._terminal_seen = True
+        if terminal and not self.runner._terminal_seen.is_set():
+            self.runner._terminal_seen.set()
             self.runner.state_changed.emit(TaskState.FAILED)
 
 
@@ -272,7 +274,7 @@ class CoreRunner(QObject):
         self._worker: Optional[_RunnerWorker] = None
         self._cancel = CancelToken()
         self._pause = PauseGate()
-        self._terminal_seen = False
+        self._terminal_seen = threading.Event()
         self._shutting_down = False
 
     # ---- 会话 ----
@@ -316,7 +318,7 @@ class CoreRunner(QObject):
         self._password = config.password
         self._cancel = CancelToken()
         self._pause = PauseGate()
-        self._terminal_seen = False
+        self._terminal_seen.clear()
         self._start_worker(config.mode.value, config)
 
     def request_pause(self) -> None:

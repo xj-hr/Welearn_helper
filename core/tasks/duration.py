@@ -9,6 +9,7 @@ from __future__ import annotations
 import asyncio
 import json
 import random
+import threading
 import time
 from typing import List, Optional
 
@@ -41,6 +42,18 @@ CHAPTER_REFERER = "https://welearn.sflep.com/student/StudyCourse.aspx"
 REQUEST_INTERVAL = 2
 KEEPALIVE_SECONDS = 60
 
+_HTTP_LOCK = threading.Lock()
+
+
+async def _post(http: HttpClient, **kwargs):
+    """在独立线程执行同步请求，避免阻塞事件循环；请求保持串行。"""
+
+    def call():
+        with _HTTP_LOCK:
+            return http.post(AJAX_URL, **kwargs)
+
+    return await asyncio.to_thread(call)
+
 
 async def simulate_chapter(
     http: HttpClient,
@@ -66,21 +79,21 @@ async def simulate_chapter(
     headers = {"Referer": CHAPTER_REFERER}
 
     await sleep_cancellable(cancel, REQUEST_INTERVAL, sleep)
-    response = http.post(
-        AJAX_URL,
+    response = await _post(
+        http,
         data={**common_data, "action": "getscoinfo_v7"},
         headers=headers,
     )
 
     if "学习数据不正确" in response.text:
         await sleep_cancellable(cancel, REQUEST_INTERVAL, sleep)
-        http.post(
-            AJAX_URL,
+        await _post(
+            http,
             data={**common_data, "action": "startsco160928"},
             headers=headers,
         )
-        response = http.post(
-            AJAX_URL,
+        response = await _post(
+            http,
             data={**common_data, "action": "getscoinfo_v7"},
             headers=headers,
         )
@@ -115,8 +128,8 @@ async def simulate_chapter(
         session_time = "0"
 
     await sleep_cancellable(cancel, REQUEST_INTERVAL, sleep)
-    http.post(
-        AJAX_URL,
+    await _post(
+        http,
         data={
             **common_data,
             "action": "keepsco_with_getticket_with_updatecmitime",
@@ -130,8 +143,8 @@ async def simulate_chapter(
         await sleep_cancellable(cancel, 1, sleep)
         cancel.raise_if_cancelled()
         if current_time % KEEPALIVE_SECONDS == 0:
-            http.post(
-                AJAX_URL,
+            await _post(
+                http,
                 data={
                     **common_data,
                     "action": "keepsco_with_getticket_with_updatecmitime",
@@ -142,8 +155,8 @@ async def simulate_chapter(
             )
 
     await sleep_cancellable(cancel, REQUEST_INTERVAL, sleep)
-    http.post(
-        AJAX_URL,
+    await _post(
+        http,
         data={
             **common_data,
             "action": "savescoinfo160928",

@@ -358,6 +358,35 @@ class RunDurationTest(unittest.TestCase):
         self.assertGreaterEqual(kinds.count(LIFECYCLE_RUNNING), 2)
 
 
+class HttpThreadTest(unittest.TestCase):
+    def test_requests_run_off_event_loop_thread(self):
+        import threading
+
+        class _ThreadHttp:
+            def __init__(self):
+                self.threads = []
+
+            def post(self, url, **kwargs):
+                self.threads.append(threading.current_thread())
+                return FakeResponse(payload={"comment": "{}"})
+
+        http = _ThreadHttp()
+        asyncio.run(
+            simulate_chapter(
+                http,
+                META,
+                chapter_chapter(),
+                1,
+                EventCollector(),
+                _cancel(),
+                fast_sleep,
+            )
+        )
+
+        self.assertTrue(http.threads)
+        self.assertFalse(any(thread is threading.main_thread() for thread in http.threads))
+
+
 class SleepCancellableTest(unittest.TestCase):
     def test_cancel_during_sleep_raises(self):
         cancel = _cancel()

@@ -284,7 +284,7 @@ async def run_duration(
 
 并发与暂停：
 
-1. `concurrency=0` 时复刻 `watcher()` 的 `asyncio.create_task` 全集并发，满足 CLI 行为一致。
+1. `concurrency=0` 时复刻 `watcher()` 的 `asyncio.create_task` 全集并发，满足 CLI 行为一致；HTTP 请求通过 `asyncio.to_thread` 执行并以进程内锁串行，避免阻塞事件循环，不启用真正并行请求。
 2. `concurrency=1` 时逐章节执行，GUI 暂停在章节边界立即生效。
 3. 并发模式请求暂停：不再启动新章节，等待在途章节结束后发出 `paused`。
 4. 取消：等待按 0.2 秒分段检查；在途请求不可中断，最长等待一次请求超时（15 秒）；已发出 `savescoinfo` 的章节保持已完成状态，不做回滚。
@@ -406,7 +406,7 @@ CLI 的事件转 `print` 需逐条对齐现有文案（含 `printline()` 的 51 
 
 | 项 | 结果 |
 |---|---|
-| 全量测试 | 127 个通过（90 core/CLI/sidecar + 37 UI） |
+| 全量测试 | 128 个通过（91 core/CLI/sidecar + 37 UI） |
 | WSLg 验收 | 通过：MainWindow + CoreRunner + 假会话，四页截图与任务完成态正常 |
 | 真实登录 | 已解除阻塞：根因为 `generate_cipher_text` 取整括号错误（`ts` 与校验余数不一致），修复后实测登录返回 `code=0`；core 与 `legacy/` 同步修正 |
 | CLI 离线对比 | 已对齐：心跳行、单单元结束提示、正确率汇总、结束横幅空行与缩进；残余差异为正确率章节行不含正确率数值（D17） |
