@@ -267,7 +267,7 @@ Welearn Helper
 | 章节表 | `running` 起 |
 | 「查看日志」入口 | `completed`、`failed`、`cancelled` |
 
-**暂停语义说明**：现有脚本的 `simulate()` 在章节内是 `for currentTime in range(1, learningTime + 1)` 的固定循环（`welearn_time.py:302-314`），没有中断检查点。阶段一的暂停只能做到「当前章节跑完再停」，因此引入 `pausing` 中间态，UI 必须显示「暂停请求中」，不得直接显示「已暂停」。正确率模式章节请求是同步短请求，暂停粒度接近即时。
+**暂停语义说明**：时长任务的 `simulate()` 在章节内是固定循环（`legacy/welearn_time.py:302-314`），没有中断检查点，暂停只能做到「当前章节跑完再停」，因此保留 `pausing` 中间态，UI 必须显示「暂停请求中」，不得直接显示「已暂停」。正确率任务已在章节/请求边界支持暂停，暂停在发起下一组提交请求前生效。
 
 ---
 
@@ -355,6 +355,9 @@ Welearn Helper
 - 切换任务类型时，参数区用堆叠切换，保留另一种模式的已填值。
 - 章节清单是执行前预览：切换课程或单元后自动重新加载；勾选结果作为 `chapter_ids` 传入任务，空选时阻止启动。
 - 「跳过已完成章节」只影响时长任务的重跑范围；正确率任务本身始终跳过已完成章节。
+- 历史账号下拉只保存用户名（L3）；选择后填充用户名并清空密码，密码仍需每次输入。
+- 任务队列是会话内队列：可加入多个任务顺序执行，任务间复用登录会话；停止当前任务会清空后续队列，关闭窗口即清空。
+- 本地配置保存用户名、上次模式/课程/单元与参数，不保存密码。
 - 课程下拉在未填账号密码时禁用，并提示「填写账号后可加载课程」。
 - 刷新课程为阶段一预留的模拟行为：真实实现需先登录，因此阶段一在骨架中直接给出示例课程。
 - 高级设置折叠区只放 UI 层选项（运行结束提示音、日志自动滚动、日志保留天数）。**不暴露请求间隔、并发数等脚本不支持运行时配置的参数。**
@@ -673,6 +676,8 @@ UI → sidecar 首行 JSON：
 
 `chapter_ids` 与 `skip_completed` 在进程内 `CoreRunner` 全部生效；sidecar 回退模式下仅时长任务支持章节过滤，正确率任务会记录警告并处理全部未完成章节。
 
+GUI 任务队列复用同一 `TaskConfig`，逐项启动任务；队列仅存在内存中，切换账号时由 `CoreRunner` 重建会话并重新登录。
+
 ### 7.3 事件协议
 
 sidecar → UI，每行一个 JSON 对象，UTF-8，禁止输出非 JSON 内容到 stdout（脚本原有 `print` 由 wrapper 重定向到 stderr 或转译）。
@@ -762,9 +767,10 @@ UI → sidecar（每行一个 JSON）：
 
 | 数据 | 位置 | 处理 |
 |---|---|---|
-| UI 配置（非敏感） | `%APPDATA%\WelearnHelper\settings.json` | 明文 JSON，仅存模式、参数、上次课程 |
-| 密码 | 不落盘 | 仅内存；「记住密码」阶段一不实现 |
-| 运行日志 | `%APPDATA%\WelearnHelper\logs\YYYYMMDD.log` | 写入前用户名脱敏为 `u***1`，密码字段直接丢弃 |
+| UI 配置（非敏感） | `%APPDATA%\WelearnHelper\settings.json` | 已实现（`core/settings.py`）：仅存用户名列表、上次模式、课程/单元与参数 |
+| 密码 | 不落盘 | 仅内存；不提供「记住密码」 |
+| 任务队列 | 仅内存 | 不落盘，关闭窗口清空 |
+| 运行日志 | `%APPDATA%\WelearnHelper\logs\YYYYMMDD.log` | 已实现（`core/logging.py`）：写入前用户名脱敏为 `u***1` |
 | 崩溃转储 | `%APPDATA%\WelearnHelper\crash\` | 仅记录异常栈，不含请求体 |
 
 **脱敏规则**
@@ -863,7 +869,7 @@ UI → sidecar（每行一个 JSON）：
 | `ui_sidecar.py` | 已实现：`prepare` / `units` / `start` / `pause` / `resume` / `stop`；stdout 仅输出 JSON Lines；`print` 经 `LineAssembler` 转 `log` |
 | 登录与课程列表 | 登录一次后复用会话；`prepare` 返回结构化 `courses`，`units` 复用 `get_target_course_info()` |
 | 时长模式 | sidecar 顺序调度 `simulate()`，章节边界支持暂停，`should_cancel` 支持中途停止；模拟期间每 15 秒发送心跳，避免 30 秒看门狗误报 |
-| 正确率模式 | 代答 `welearn_accuracy_run()` 的 `ask`；章节事件由 `output_parser.AccuracyParser` 从输出解析；不支持暂停，停止即终止进程 |
+| 正确率模式 | 代答 `welearn_accuracy_run()` 的 `ask`；章节事件由 `output_parser.AccuracyParser` 从输出解析；暂停通过请求前等待实现，停止为协作式终止 |
 | UI 接线 | 课程/单元下拉改为真实查询；`MainWindow` 使用 `SidecarClient` 替换 `SimulatedRunner`；正确率模式进度显示为「总数未知」 |
 | WSLg 真机验收 | 通过：课程刷新、启动、章节边界暂停、继续、停止、日志与监控联动；过程中修复了登录阶段误发 `starting` 状态、关闭进程误报 `PROCESS_CRASH` 两个缺陷 |
 | W4 GUI 执行器 | 主窗口改用 `CoreRunner`（QThread + `core/`）；`ui_sidecar.py` 与 `sidecar_client.py` 保留为回退方案，不再接入主窗口 |

@@ -75,6 +75,8 @@ class TaskConfig:
     course_id: str
     course_name: str = ""
     unit_index: int = 0          # 0 = 全部单元
+    chapter_ids: List[str] = field(default_factory=list)  # 空表示全部章节
+    skip_completed: bool = False # 时长任务跳过已完成章节
     accuracy: RangeParam = ...
     duration: RangeParam = ...
     def validate(self) -> List[str]: ...   # 返回错误文案列表，空列表为通过
@@ -91,6 +93,7 @@ class TaskConfig:
 | `NetworkError` | `NETWORK_ERROR` | 请求异常、超时、JSON 解析失败 | 4 |
 | `PlatformChangedError` | `PLATFORM_CHANGED` | 课程列表为空、`scoLeaves` 返回「异常/出错了」、页面结构变化 | 4 |
 | `CancelledError` | `CANCELLED` | 取消令牌生效 | 5 |
+| `SecurityCheckError` | `SECURITY_CHECK` | 平台要求验证码/安全验证 | 4 |
 
 公共基类 `WelearnError(code, message, retryable)`。core 不再调用 `exit()`；所有退出由入口层决定。
 
@@ -155,13 +158,18 @@ class PauseGate:
 def create_session() -> tls_client.Session: ...
 def generate_cipher_text(password: str) -> Tuple[str, int]: ...
 
+LOGIN_TIMEOUT_SECONDS = 15.0
+BUSINESS_TIMEOUT_SECONDS = 10.0
+
 class HttpClient:
     def __init__(
         self,
         session,
-        timeout: float = 15.0,
+        timeout: float = LOGIN_TIMEOUT_SECONDS,
         retry_attempts: int = 0,
         retry_delay: float = 0.5,
+        reauth=None,          # 会话失效时返回新会话，最多重登 reauth_limit 次
+        reauth_limit: int = 1,
     ) -> None: ...
     def get(self, url: str, **kwargs) -> Any: ...
     def post(self, url: str, **kwargs) -> Any: ...
@@ -287,7 +295,7 @@ async def run_duration(
 1. `concurrency=0` 时复刻 `watcher()` 的 `asyncio.create_task` 全集并发，满足 CLI 行为一致；HTTP 请求通过 `asyncio.to_thread` 执行并以进程内锁串行，避免阻塞事件循环，不启用真正并行请求。
 2. `concurrency=1` 时逐章节执行，GUI 暂停在章节边界立即生效。
 3. 并发模式请求暂停：不再启动新章节，等待在途章节结束后发出 `paused`。
-4. 取消：等待按 0.2 秒分段检查；在途请求不可中断，最长等待一次请求超时（15 秒）；已发出 `savescoinfo` 的章节保持已完成状态，不做回滚。
+4. 取消：等待按 0.2 秒分段检查；在途请求不可中断，最长等待一次业务请求超时（10 秒）；已发出 `savescoinfo` 的章节保持已完成状态，不做回滚。
 
 ### 3.9 `core/tasks/accuracy.py`
 
@@ -298,7 +306,10 @@ def run_accuracy(
     emit: EventSink,
     cancel: CancelToken,
     *,
+    pause: Optional[PauseGate] = None,
     rng: Optional[random.Random] = None,
+    interval: float = 0.0,
+    sleep=time.sleep,
 ) -> SummaryEvent: ...
 ```
 
@@ -308,9 +319,14 @@ def run_accuracy(
 2. `load_meta` → `list_units` → `list_chapters`（`unit_index == 0` 时遍历全部单元）。
 3. 逐章节判定：`isvisible == "false"` 跳过；`"未" in iscomplete` 提交；否则已完成。
 4. 章节提交固定三次 `POST`：`startsco160928` → `setscoinfo` → `savescoinfo160928`，请求体模板保持原字符串。
-5. 每章开始前及每次提交请求前检查取消令牌；不支持暂停。
+5. 每章开始前及每次提交请求前检查取消令牌；`pause` 在章节/请求边界等待，`interval` 为章节间节流秒数；检测到验证码时抛 `SecurityCheckError` 并停止任务。
 
 统计口径：方式1（`setscoinfo`）与方式2（`savescoinfo`）均返回 `"ret":0` 才计章节成功；`SummaryEvent` 以 `succeeded/failed` 汇总章节结果，并以 `way1_succeeded/way1_failed/way2_succeeded/way2_failed` 保留分项计数；章节事件 `detail` 记录正确率数值与两种方式结果，格式对齐旧版。
+
+### 3.10 `core/settings.py` 与 `core/logging.py`
+
+- `core/settings.py`：读写 `%APPDATA%\WelearnHelper\settings.json`（非 Windows 用 `XDG_CONFIG_HOME`），仅保存用户名列表、上次模式/课程/单元与参数；密码字段不落盘。
+- `core/logging.py`：入口显式调用 `setup_file_logging()` 后写 `logs/YYYYMMDD.log`；`log_line()` 对用户名脱敏，未启用时为空操作。
 
 ---
 

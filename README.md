@@ -16,14 +16,14 @@ WeLearn 平台（上海外语教育出版社）课程辅助工具，提供 CLI �
 |---|---|
 | 更新日期 | 2026-11-26 |
 | 分支 | `main` |
-| 最新提交 | `7a4a3aa feat: 集中平台常量并支持章节选择与会话续登（L1、L6、L7、L11、L13、L14）`（本次 `docs: 更新限制清单与交接快照` 为其后续提交） |
-| 最新代码提交 | `7a4a3aa feat: 集中平台常量并支持章节选择与会话续登（L1、L6、L7、L11、L13、L14）` |
-| 同步状态 | 本地领先 `origin/main` 31 个提交（含本次文档提交），未 push |
+| 最新提交 | `79a36df feat: 完成剩余限制优化（L3、L4、L8-L10、L15-L21）`（本次 `docs: 更新限制清单与交接快照` 为其后续提交） |
+| 最新代码提交 | `79a36df feat: 完成剩余限制优化（L3、L4、L8-L10、L15-L21）` |
+| 同步状态 | 本地领先 `origin/main` 33 个提交（含本次文档提交），未 push |
 | 工作区 | 干净 |
-| 测试 | 149 个通过（WSL Python 3.12.3，2026-11-26 复核） |
-| 阶段 | 阶段 2 W1–W6 完成；D0–D17 全部确认修复；L1、L6、L7、L13、L14 已解决，L11 已缓解；真实回归（全量 + 最小写入）通过 |
-| 当前阻塞 | 无 |
-| 下一步 | 确认后提交本次改动；按需 push；剩余限制按 [docs/limitations.md](docs/limitations.md) 排期 |
+| 测试 | 174 个通过（1 个真实冒烟默认跳过，WSL Python 3.12.3，2026-11-26 复核） |
+| 阶段 | 阶段 2 W1–W6 完成；D0–D17 全部确认修复；限制仅剩 L5、L22、L23 待优化（打包环境与 push 阻塞） |
+| 当前阻塞 | Windows exe / Docker 镜像构建环境不可用；push 未获批准 |
+| 下一步 | 确认后提交本次改动；推送或重建打包环境时处理 L5、L22、L23 |
 
 ## 快速开始
 
@@ -34,13 +34,14 @@ WeLearn 平台（上海外语教育出版社）课程辅助工具，提供 CLI �
 | 运行时 | Dockerfile 指定 Python 3.9；本机 WSL 为 3.12.3 |
 | Windows 解释器 | `python` 为 msys64 3.14.6，无 pip，未验证可运行 |
 | 脚本依赖 | `requirement.txt`：`tls_client` |
-| GUI 依赖 | PySide6 6.12.0，仅用于 `ui/`，未写入 `requirement.txt` |
+| GUI 依赖 | PySide6 6.12.0，仅用于 `ui/`；安装见 `requirements-ui.txt`（含 `requirement.txt`） |
 | 打包 | `一键启动.bat`、`dist/main.exe`（PyInstaller 产物） |
 
 ### 命令（优先 WSL）
 
 | 目的 | 命令 |
 |---|---|
+| 安装 GUI 依赖 | `python3 -m pip install -r requirements-ui.txt` |
 | 全量单测 | `wsl.exe -e bash -lc "cd /mnt/f/Welearn_helper && python3 -m unittest discover -s tests -t ."` |
 | 3.9 语法检查 | 用 `ast.parse(..., feature_version=(3, 9))` 遍历 `core/` 与 `tests/` |
 | UI 编译检查 | `python3 -m compileall -q ui ui_sidecar.py` |
@@ -75,6 +76,9 @@ WeLearn 平台（上海外语教育出版社）课程辅助工具，提供 CLI �
 7. 平台适配：域名、接口、动作名与响应字段键集中在 `core/platform.py`，平台改版优先改该文件（L1）。
 8. 超时与续登：登录 15 秒、业务请求 10 秒；检测到登录页后重建会话并重试一次（L11、L13）。
 9. 章节选择：`TaskConfig.chapter_ids` 为空表示全部；`skip_completed` 控制时长任务跳过已完成章节；GUI 配置页提供预览清单，CLI 提供章节序号选择（L6、L7）。
+10. 本地配置：`core/settings.py` 仅保存用户名、上次选择与参数，密码不落盘；GUI 支持历史账号与顺序任务队列，CLI 保持旧交互（L3）。
+11. 日志：`core/logging.py` 在 GUI/CLI 入口启用当日文件日志，用户名脱敏，密码不进入日志（L21）。
+12. 暂停：时长任务在章节边界暂停；正确率任务在下一次请求前暂停（L9）。
 
 ## 缺陷与追踪
 
@@ -85,7 +89,7 @@ WeLearn 平台（上海外语教育出版社）课程辅助工具，提供 CLI �
 
 ## 限制与追踪
 
-- 入口：[docs/limitations.md](docs/limitations.md)，记录已确认但暂不修复的限制（L1–L23），覆盖平台与环境、任务语义、可靠性与性能、验证覆盖、交付与运维。
+- 入口：[docs/limitations.md](docs/limitations.md)，记录 23 条限制（L1–L23）；当前已解决 14、已缓解 4、已接受 2、待优化 3（L5、L22、L23）。
 - 状态枚举：待优化 / 优化中 / 已缓解 / 已接受 / 未验证；状态变更须附命令或输出证据。
 - 与缺陷的分工：错误行为记入 `docs/defects.md`，能力边界与代价问题记入限制清单。
 
@@ -93,6 +97,7 @@ WeLearn 平台（上海外语教育出版社）课程辅助工具，提供 CLI �
 
 | 日期 | 内容 |
 |---|---|
+| 2026-11-26 | 剩余限制优化：L3 本地配置、历史账号与 GUI 顺序任务队列；L4 `requirements-ui.txt`；L8 输入 q 退出；L9 正确率暂停；L10 真实课程 id；L15 验证码停止与正确率节流；L16 心跳下界；L17 关闭 10 秒兜底；L18 只读真实冒烟测试（实跑通过）；L19 场景用例；L20 CI 工作流；L21 文件日志与脱敏；L5/L22/L23 记录环境或 push 阻塞。174 项测试通过 |
 | 2026-11-26 | 高优先级限制优化：L1 新增 `core/platform.py` 集中平台常量；L6/L7 增加章节级选择、执行前清单与跳过已完成（GUI + CLI）；L11 业务请求超时缩短至 10 秒；L13 任务中途会话失效自动重登一次；L14 CLI 密码改用 `getpass`；149 项测试与真实最小写入回归通过 |
 | 2026-11-26 | 新增限制清单 [docs/limitations.md](docs/limitations.md)（L1–L23），AGENTS.md 第 2 节与 README 登记追踪入口；README 交接快照同步提交、工作区与测试基线 |
 | 2026-11-26 | 真实任务回归通过：时长任务命中课程 296 Unit 1（34 章已完成，各 +1 秒，0 错误，心跳 9 次）；正确率任务课程 295 Unit 3（34 章未完成 → 100%，方式1/方式2 各 34 成功，复核 pending=0） |
