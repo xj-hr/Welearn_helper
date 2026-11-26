@@ -78,7 +78,7 @@
 
 ## 5. UI 专项约束
 
-- 阶段边界：阶段 2 已完成（W1–W6），D0–D17 全部确认修复。限制状态：L1、L3、L4、L5、L6–L10、L13、L14、L16–L18、L21、L22 已解决；L11、L15、L19、L20 已缓解；L2、L12 已接受；L23 待优化（push 未获批准）。CLI 与 GUI 均使用 `core`；`welearn_*.py` 为薄壳，旧实现归档 `legacy/`；当前 174 个测试通过（1 个真实冒烟默认跳过，WSL Python 3.12.3）。真实登录已恢复，CLI 输出逐行对齐已完成（D5），章节选择、正确率暂停与 GUI 任务队列已落地。
+- 阶段边界：阶段 2 已完成（W1–W6），D0–D19 全部确认修复。限制状态：L1、L3、L4、L5、L6–L10、L13、L14、L16–L18、L20–L23 已解决；L11、L15、L19 已缓解；L2、L12 已接受；无待优化项。当前推送远端为 `fork`（`xj-hr/Welearn_helper`），`origin` 因账号无写权限未同步。CLI 与 GUI 均使用 `core`；`welearn_*.py` 为薄壳，旧实现归档 `legacy/`；当前 174 个测试通过（1 个真实冒烟默认跳过，WSL Python 3.12.3）。真实登录已恢复，CLI 输出逐行对齐已完成（D5），章节选择、正确率暂停与 GUI 任务队列已落地。
 - 技术栈：PySide6 原生控件 + QSS；不引入 qfluentwidgets 等组件库。
 - 解耦：`ui/` 不得 import `welearn_time` 或 `welearn_accuracy`；跨层通信只通过 `contract.py` 定义的契约。
 - 状态机：按钮显隐与表单可编辑性只由 `TaskState` 推导，禁止页面各自判断。

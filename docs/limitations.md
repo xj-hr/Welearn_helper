@@ -74,7 +74,7 @@
 |---|---|---|---|---|---|
 | L18 | 中 | 174 项测试默认全部为录制式假 Session + offscreen Qt，不触真实网络；真实接口行为变化无法被常规单测发现 | `tests/test_real_smoke.py`（默认跳过，启用后只读登录与课程列表；2026-11-26 实跑通过） | 引入可选的真实接口冒烟测试（凭据隔离） | 已解决（2026-11-26：新增环境变量启用的只读冒烟测试并实跑通过） |
 | L19 | 中 | 真实回归未覆盖断网、会话过期、随机区间、停止时序等异常路径 | 新增随机时长、正确率暂停、验证码停止、会话重登与任务中途续登用例；真实断网/会话过期未执行 | 补断网、会话过期、随机区间、停止时序用例 | 已缓解（2026-11-26：离线场景覆盖扩大；真实网络故障注入仍未执行） |
-| L20 | 低 | 无 CI，回归依赖手工执行 | `.github/workflows/ci.yml`（Python 3.9 单测 + compileall）；尚未 push，首次 Actions 运行未验证 | 增加最小 CI：单测 + 3.9 语法检查 | 已缓解（2026-11-26：工作流已添加；需 push 后确认首次运行） |
+| L20 | 低 | 无 CI，回归依赖手工执行 | `.github/workflows/ci.yml`（`python:3.9` 容器运行单测 + compileall）；fork 首次运行 run `45813138898` 成功 | 增加最小 CI：单测 + 3.9 语法检查 | 已解决（2026-11-26：推送至 fork 后 CI 实跑成功；过程中修复 `actions/setup-python@v5` 失败与无 PySide6 环境导入错误） |
 
 ## 5. 交付与运维
 
@@ -82,7 +82,7 @@
 |---|---|---|---|---|---|
 | L21 | 中 | 无日志落盘，仅 `print`/stdout；异常只能靠终端回看 | `core/logging.py`（GUI/CLI 文件日志，用户名脱敏）；`tests/test_logging.py` | 增加可选文件日志（凭据脱敏） | 已解决（2026-11-26：GUI 与 CLI 可写当日日志，密码不入日志，用户名脱敏） |
 | L22 | 中 | Docker 镜像与 PyInstaller 产物未随修复重建 | `tools/build_docker.sh`；`Dockerfile`；镜像 `welearn-helper:20261126`、`welearn-helper:latest`（id `9207ebe460d5`） | 固化构建脚本与产物版本校验 | 已解决（2026-11-26：镜像构建成功，容器内 `import core.cli` 通过、`main.py` 菜单可启动；构建中发现 `requirement.txt` 缺 `typing_extensions` 致 `tls_client` 导入失败，已补齐；构建固化为 `tools/build_docker.sh`；WSL 未启用 docker 集成，本次经 Windows `docker.exe` 构建） |
-| L23 | 低 | 本地领先 `origin/main` 31 个提交未 push（本次改动提交后继续增加）；README 快照手工维护 | `git rev-list --count origin/main..HEAD` → `31`；README「维护约定」 | 按需 push；评估快照自动生成 | 待优化（2026-11-26 用户选择暂不 push） |
+| L23 | 低 | 本地领先 `origin/main` 31 个提交未 push（本次改动提交后继续增加）；README 快照手工维护 | 推送至 `fork`（`https://github.com/xj-hr/Welearn_helper.git`）`main`；`origin` 因账号 `xj-hr` 无写权限返回 403 | 按需 push；评估快照自动生成 | 已解决（2026-11-26：经用户确认改用 fork 远端并推送成功，`fork/main` 与本地一致；`origin/main` 仍未同步，属仓库权限限制，不是本地阻塞） |
 
 ## 汇总
 
@@ -99,7 +99,7 @@
 
 | 状态 | 数量 | 条目 |
 |---|---|---|
-| 已解决 | 16 | L1、L3、L4、L5、L6、L7、L8、L9、L10、L13、L14、L16、L17、L18、L21、L22 |
-| 已缓解 | 4 | L11、L15、L19、L20 |
+| 已解决 | 18 | L1、L3、L4、L5、L6、L7、L8、L9、L10、L13、L14、L16、L17、L18、L20、L21、L22、L23 |
+| 已缓解 | 3 | L11、L15、L19 |
 | 已接受 | 2 | L2、L12 |
-| 待优化 | 1 | L23 |
+| 待优化 | 0 | 无 |

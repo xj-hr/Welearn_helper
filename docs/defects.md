@@ -45,6 +45,7 @@
 | D16 | P3 | 测试缺口：`tests/` 无 `ui_sidecar` 协议用例，CLI 输出无黄金文件对比 | `tests/test_ui_sidecar.py`、`tests/test_cli_golden.py`、`tests/golden/` | 已确认修复 |
 | D17 | P3 | 正确率章节行格式与旧版不同：`detail` 不含正确率数值，旧版为 `正确率:100%  方式1:成功!!!  方式2:成功!!!` | `core/tasks/accuracy.py:114-123`；`core/cli.py:285-287`；`legacy/welearn_accuracy.py:214-240` | 已确认修复 |
 | D18 | P2 | `requirement.txt` 缺 `typing_extensions`；`tls_client 1.0.1` 顶层导入即失败，干净安装与 Docker 镜像不可用 | `requirement.txt`；`tls_client/settings.py:1`；2026-11-26 容器复现 | 已确认修复 |
+| D19 | P3 | 无 PySide6 环境导入 `tests.test_ui_main_window` 抛 `NameError: TaskMode`，UI 用例应为跳过而非报错，导致 CI 单测失败 | `tests/test_ui_main_window.py:8-16`；CI run `45812746333` | 已确认修复 |
 
 ## 已修复确认记录
 
@@ -460,3 +461,14 @@ core-ok
 ```
 
 结论：D18 已确认修复。
+
+### D19 无 PySide6 环境 UI 用例导入失败
+
+| 项 | 内容 |
+|---|---|
+| 根因 | `tests/test_ui_main_window.py` 的 `make_config(mode=TaskMode.TIME)` 在模块级求值默认参数，而 `TaskMode` 导入位于 `if HAS_QT:` 块内；未安装 PySide6 时 `TaskMode` 未定义，`unittest` 收集阶段直接报错 |
+| 修复 | 将 `app.core.contract` 的类型导入移出 `HAS_QT` 条件（该模块不依赖 Qt），仅 Qt 与 `MainWindow` 导入保留在条件块内 |
+| 验证 | `python:3.9` 容器内 `Ran 174 tests ... OK (skipped=50)`；WSL 内 `Ran 174 tests ... OK (skipped=1)` |
+| CI | 修复后 run `45813138898` 结论 `success` |
+
+结论：D19 已确认修复。

@@ -16,14 +16,14 @@ WeLearn 平台（上海外语教育出版社）课程辅助工具，提供 CLI �
 |---|---|
 | 更新日期 | 2026-11-26 |
 | 分支 | `main` |
-| 最新提交 | `79a36df feat: 完成剩余限制优化（L3、L4、L8-L10、L15-L21）`（本次 `docs: 更新限制清单与交接快照` 为其后续提交） |
-| 最新代码提交 | `79a36df feat: 完成剩余限制优化（L3、L4、L8-L10、L15-L21）` |
-| 同步状态 | 本地领先 `origin/main` 33 个提交（含本次文档提交），未 push |
+| 最新提交 | `0e1eb85 test: 无 PySide6 环境跳过主窗口用例而非导入失败（L20）`（本次 `docs:` 提交为其后续） |
+| 最新代码提交 | `0e1eb85 test: 无 PySide6 环境跳过主窗口用例而非导入失败（L20）` |
+| 同步状态 | 已推送至 `fork/main`（`xj-hr/Welearn_helper`）；`origin/main` 因账号 `xj-hr` 无写权限（403）未同步 |
 | 工作区 | 干净 |
-| 测试 | 174 个通过（1 个真实冒烟默认跳过，WSL Python 3.12.3，2026-11-26 复核） |
-| 阶段 | 阶段 2 W1–W6 完成；D0–D17 全部确认修复；限制仅剩 L5、L22、L23 待优化（打包环境与 push 阻塞） |
-| 当前阻塞 | Windows exe / Docker 镜像构建环境不可用；push 未获批准 |
-| 下一步 | 确认后提交本次改动；推送或重建打包环境时处理 L5、L22、L23 |
+| 测试 | 174 个通过（1 个真实冒烟默认跳过，WSL Python 3.12.3）；Python 3.9 容器 174 个通过（50 个 UI 用例跳过）；CI run `45813138898` 成功 |
+| 阶段 | 阶段 2 W1–W6 完成；D0–D19 全部确认修复；23 条限制无待优化项（已解决 18、已缓解 3、已接受 2） |
+| 当前阻塞 | 无；`origin` 写权限缺失，已改用 fork 远端 |
+| 下一步 | 如需合入上游，在 fork 发起 PR 或申请 `origin` 写权限 |
 
 ## 快速开始
 
@@ -33,9 +33,9 @@ WeLearn 平台（上海外语教育出版社）课程辅助工具，提供 CLI �
 |---|---|
 | 运行时 | Dockerfile 指定 Python 3.9；本机 WSL 为 3.12.3 |
 | Windows 解释器 | `python` 为 msys64 3.14.6，无 pip，未验证可运行 |
-| 脚本依赖 | `requirement.txt`：`tls_client` |
+| 脚本依赖 | `requirement.txt`：`tls_client`、`typing_extensions` |
 | GUI 依赖 | PySide6 6.12.0，仅用于 `ui/`；安装见 `requirements-ui.txt`（含 `requirement.txt`） |
-| 打包 | `一键启动.bat`、`dist/main.exe`（PyInstaller 产物） |
+| 打包 | `一键启动.bat`；`main.exe` 与 `dist/main.exe` 为 2026-11-26 重建的 PyInstaller 产物；Docker 镜像 `welearn-helper:20261126`/`:latest` |
 
 ### 命令（优先 WSL）
 
@@ -47,6 +47,8 @@ WeLearn 平台（上海外语教育出版社）课程辅助工具，提供 CLI �
 | UI 编译检查 | `python3 -m compileall -q ui ui_sidecar.py` |
 | 启动 CLI | `python main.py` 或双击 `一键启动.bat` |
 | 启动 GUI（WSLg） | `DISPLAY=:0 python3 ui/main.py` |
+| 重建 Windows exe | `powershell -ExecutionPolicy Bypass -File tools/build_exe.ps1` |
+| 构建 Docker 镜像 | `bash tools/build_docker.sh [tag]`；本机 WSL 未启用 docker 集成，改用 Windows `docker.exe build -t welearn-helper:<日期> .` |
 | 无图形验证 | `QT_QPA_PLATFORM=offscreen python3 <测试脚本>` |
 | sidecar | `python -u ui_sidecar.py`（stdout 仅输出 JSON Lines） |
 
@@ -89,7 +91,7 @@ WeLearn 平台（上海外语教育出版社）课程辅助工具，提供 CLI �
 
 ## 限制与追踪
 
-- 入口：[docs/limitations.md](docs/limitations.md)，记录 23 条限制（L1–L23）；当前已解决 14、已缓解 4、已接受 2、待优化 3（L5、L22、L23）。
+- 入口：[docs/limitations.md](docs/limitations.md)，记录 23 条限制（L1–L23）；当前已解决 18、已缓解 3、已接受 2、待优化 0。
 - 状态枚举：待优化 / 优化中 / 已缓解 / 已接受 / 未验证；状态变更须附命令或输出证据。
 - 与缺陷的分工：错误行为记入 `docs/defects.md`，能力边界与代价问题记入限制清单。
 
@@ -97,6 +99,8 @@ WeLearn 平台（上海外语教育出版社）课程辅助工具，提供 CLI �
 
 | 日期 | 内容 |
 |---|---|
+| 2026-11-26 | L23 推送完成：`origin` 因账号 `xj-hr` 无写权限返回 403，经确认改用 `fork` 远端并推送成功；CI 首次运行暴露 `setup-python@v5` 失败与无 PySide6 环境 `TaskMode` 导入错误（D19），改用 `python:3.9` 容器并修复测试，run `45813138898` 成功；L20 同步标记已解决 |
+| 2026-11-26 | 打包限制收尾：L5 用 Windows Python 3.9 + PyInstaller 6.22.3 重建 `main.exe`/`dist/main.exe`（自检退出码 0）；L22 重建 Docker 镜像 `welearn-helper:20261126`/`:latest` 并验证容器内可启动，补齐 `requirement.txt` 缺失的 `typing_extensions`；新增 `tools/build_exe.ps1`、`tools/build_docker.sh` |
 | 2026-11-26 | 剩余限制优化：L3 本地配置、历史账号与 GUI 顺序任务队列；L4 `requirements-ui.txt`；L8 输入 q 退出；L9 正确率暂停；L10 真实课程 id；L15 验证码停止与正确率节流；L16 心跳下界；L17 关闭 10 秒兜底；L18 只读真实冒烟测试（实跑通过）；L19 场景用例；L20 CI 工作流；L21 文件日志与脱敏；L5/L22/L23 记录环境或 push 阻塞。174 项测试通过 |
 | 2026-11-26 | 高优先级限制优化：L1 新增 `core/platform.py` 集中平台常量；L6/L7 增加章节级选择、执行前清单与跳过已完成（GUI + CLI）；L11 业务请求超时缩短至 10 秒；L13 任务中途会话失效自动重登一次；L14 CLI 密码改用 `getpass`；149 项测试与真实最小写入回归通过 |
 | 2026-11-26 | 新增限制清单 [docs/limitations.md](docs/limitations.md)（L1–L23），AGENTS.md 第 2 节与 README 登记追踪入口；README 交接快照同步提交、工作区与测试基线 |
