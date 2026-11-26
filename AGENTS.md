@@ -61,6 +61,7 @@
 | 重建 GUI exe | `powershell -ExecutionPolicy Bypass -File tools/build_gui_exe.ps1`（临时 venv 安装 `requirements-ui.txt` 与 PyInstaller，无头启动自检后覆盖根目录 `WelearnHelper-GUI.exe`；需支持 PySide6 6.12.0 的 Python） |
 | 重建 GUI 发布包 | `powershell -ExecutionPolicy Bypass -File tools/build_gui_release.ps1 -Python <3.12 解释器>`（读取 `APP_VERSION`，嵌入 `assets/app.ico` 与版本资源，产物写 `release/WelearnHelper-GUI-<版本>-win64/` 并生成 SHA256） |
 | 重新生成应用图标 | `python3 tools/make_icon.py`（需 Pillow，仅生成 `assets/app.ico`，不进入运行时依赖） |
+| 签名发布包 | `tools/build_gui_release.ps1 -PfxPath <pfx>`（密码放 `WELEARN_PFX_PASSWORD` 环境变量）或 `-CertThumbprint <指纹> [-MachineStore]`；签名后校验 `Valid`，无凭据则跳过 |
 | 构建 Docker 镜像 | `bash tools/build_docker.sh [tag]`（需 docker CLI；本机 WSL 未启用集成，改用 Windows `docker.exe build -t welearn-helper:<日期> .`） |
 
 验证脚本写到系统临时目录，不留在仓库内。

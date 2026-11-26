@@ -3,10 +3,66 @@
 param(
     [string]$Python = "",
     [string]$Version = "",
-    [string]$Mirror = "https://pypi.tuna.tsinghua.edu.cn/simple"
+    [string]$Mirror = "https://pypi.tuna.tsinghua.edu.cn/simple",
+    [string]$PfxPath = "",
+    [string]$PfxPasswordEnv = "WELEARN_PFX_PASSWORD",
+    [string]$CertThumbprint = "",
+    [switch]$MachineStore,
+    [string]$TimestampUrl = "http://timestamp.digicert.com"
 )
 
 $ErrorActionPreference = "Stop"
+
+function Find-SignTool {
+    $cmd = Get-Command signtool.exe -ErrorAction SilentlyContinue
+    if ($cmd) { return $cmd.Source }
+    foreach ($root in @("C:\Program Files (x86)\Windows Kits\10\bin", "C:\Program Files\Windows Kits\10\bin")) {
+        if (-not (Test-Path $root)) { continue }
+        $found = Get-ChildItem $root -Recurse -Filter signtool.exe -ErrorAction SilentlyContinue |
+            Where-Object { $_.FullName -match '\\x64\\' } |
+            Sort-Object FullName -Descending |
+            Select-Object -First 1
+        if ($found) { return $found.FullName }
+    }
+    return ""
+}
+
+function Invoke-CodeSign {
+    param([string]$FilePath)
+
+    $signTool = Find-SignTool
+    if (-not $signTool) { throw "未找到 signtool.exe，请安装 Windows SDK" }
+    Write-Output "signtool: $signTool"
+
+    if ($PfxPath) {
+        if (-not (Test-Path $PfxPath)) { throw "PFX 文件不存在：$PfxPath" }
+        $password = [Environment]::GetEnvironmentVariable($PfxPasswordEnv)
+        if (-not $password) { throw "未设置环境变量 $PfxPasswordEnv（PFX 密码）" }
+        $secure = ConvertTo-SecureString $password -AsPlainText -Force
+        $cert = Import-PfxCertificate -FilePath $PfxPath `
+            -CertStoreLocation Cert:\CurrentUser\My -Password $secure
+        $thumbprint = $cert.Thumbprint
+        try {
+            & $signTool sign /sha1 $thumbprint /fd SHA256 /tr $TimestampUrl /td SHA256 $FilePath
+            if ($LASTEXITCODE -ne 0) { throw "signtool 签名失败（退出码 $LASTEXITCODE）" }
+        } finally {
+            Remove-Item "Cert:\CurrentUser\My\$thumbprint" -Force -ErrorAction SilentlyContinue
+        }
+    } elseif ($CertThumbprint) {
+        $storeFlag = @()
+        if ($MachineStore) { $storeFlag = @("/sm") }
+        & $signTool sign @storeFlag /sha1 $CertThumbprint /fd SHA256 /tr $TimestampUrl /td SHA256 $FilePath
+        if ($LASTEXITCODE -ne 0) { throw "signtool 签名失败（退出码 $LASTEXITCODE）" }
+    } else {
+        throw "未提供签名凭据"
+    }
+
+    $sig = Get-AuthenticodeSignature -FilePath $FilePath
+    if ($sig.Status -ne "Valid") {
+        throw "签名验证失败：$($sig.Status) - $($sig.StatusMessage)"
+    }
+    Write-Output "sign: $($sig.SignerCertificate.Subject)"
+}
 $root = Split-Path -Parent $PSScriptRoot
 $build = Join-Path $env:TEMP "welearn-gui-build"
 $venv = Join-Path $build "venv"
@@ -101,6 +157,12 @@ if ((Get-Item $exe).Length -lt 40MB) { throw "产物体积异常，疑似漏打�
 $vi = (Get-Item $exe).VersionInfo
 if (-not $vi.FileVersion.StartsWith($Version)) {
     throw "产物版本资源异常：$($vi.FileVersion)"
+}
+
+if ($PfxPath -or $CertThumbprint) {
+    Invoke-CodeSign $exe
+} else {
+    Write-Output "sign: skipped（未提供 -PfxPath 或 -CertThumbprint）"
 }
 
 # 无头启动自检：独立 APPDATA，验证日志目录创建

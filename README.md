@@ -50,10 +50,32 @@ WeLearn 平台（上海外语教育出版社）课程辅助工具，提供 CLI �
 | 启动 GUI（双击） | 运行根目录 `WelearnHelper-GUI.exe`；分发给他人使用 `release/WelearnHelper-GUI-0.4.0-win64/WelearnHelper-GUI.exe`，无需 Python 环境；首次启动需解压单文件包，会略慢 |
 | 重建 GUI exe | `powershell -ExecutionPolicy Bypass -File tools/build_gui_exe.ps1`（临时 venv 安装 `requirements-ui.txt` 与 PyInstaller；需支持 PySide6 6.12.0 的 Python） |
 | 重建 GUI 发布包 | `powershell -ExecutionPolicy Bypass -File tools/build_gui_release.ps1 -Python <3.12 解释器>`（读取 `APP_VERSION`，嵌入 `assets/app.ico` 与版本资源，产物写入 `release/` 并输出 SHA256） |
+| 签名发布包 | `tools/build_gui_release.ps1 -PfxPath <pfx>`（PFX 密码放 `WELEARN_PFX_PASSWORD` 环境变量）或 `-CertThumbprint <SHA1 指纹> [-MachineStore]`；签名后校验 `Valid`，未提供凭据则跳过 |
 | 重建 Windows exe | `powershell -ExecutionPolicy Bypass -File tools/build_exe.ps1` |
 | 构建 Docker 镜像 | `bash tools/build_docker.sh [tag]`；本机 WSL 未启用 docker 集成，改用 Windows `docker.exe build -t welearn-helper:<日期> .` |
 | 无图形验证 | `QT_QPA_PLATFORM=offscreen python3 <测试脚本>` |
 | sidecar | `python -u ui_sidecar.py`（stdout 仅输出 JSON Lines） |
+
+### 代码签名（可选）
+
+构建脚本仅在提供签名凭据时执行签名，否则输出 `sign: skipped`。
+
+```powershell
+# PFX 文件：密码只从环境变量读取，不写入命令行、日志或仓库
+$env:WELEARN_PFX_PASSWORD = "<PFX 密码>"
+powershell -ExecutionPolicy Bypass -File tools/build_gui_release.ps1 `
+  -PfxPath "D:\certs\welearn.pfx"
+
+# 证书已安装到存储：使用 SHA1 指纹，机器存储加 -MachineStore
+powershell -ExecutionPolicy Bypass -File tools/build_gui_release.ps1 `
+  -CertThumbprint "<SHA1 指纹>" -MachineStore
+```
+
+限制与事实：
+
+- 签名后必须通过 `Get-AuthenticodeSignature` 校验，状态非 `Valid` 时构建失败。
+- SmartScreen 是否消除取决于证书类型：EV 证书通常立即获得信任；OV 证书仍需积累声誉；自签名证书不能消除警告。
+- 当前仓库与构建机均无代码签名证书，发布产物仍为 `NotSigned`。
 
 ## 目录结构
 
