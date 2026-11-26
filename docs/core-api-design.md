@@ -382,10 +382,21 @@ CLI 的事件转 `print` 需逐条对齐现有文案（含 `printline()` 的 51 
 ---
 
 ## 9. 已确认决策
-
 | 问题 | 决策 |
 |---|---|
 | 并发策略 | CLI 使用 `concurrency=0`（全量并发，复刻原行为）；GUI 使用 `concurrency=1`（顺序，便于章节边界暂停） |
 | 旧脚本去留 | 保留 `welearn_time.py`、`welearn_accuracy.py` 作为薄壳至少一个版本，验收通过后再决定是否删除 |
 | `contract.py` | W1–W4 不迁移，保留在 `ui/app/core/contract.py`；core 事件独立，W4 由 UI 适配层映射 |
 | 真实任务验证 | W2/W3 的真实账号验证由用户在本地执行，仓库内只跑录制式单测与 offscreen 集成 |
+
+---
+
+## 10. W6 收尾验收记录
+
+| 项 | 结果 |
+|---|---|
+| 全量测试 | 95 个通过（63 core / CLI + 32 UI） |
+| WSLg 验收 | 通过：MainWindow + CoreRunner + 假会话，四页截图与任务完成态正常 |
+| 真实登录 | 阻塞：平台返回 `code=-1, msg="请求参数无效"`，core 与原始脚本均受影响 |
+| CLI 离线对比 | 主流程一致（登录、课程/单元列表、提示语、章节行、已学/将学、错误汇总、退出码）；已知差异为旧版每秒心跳行与空行数量 |
+| sidecar 回退 | 空配置探针返回 `CONFIG_INVALID`、退出码 2 |

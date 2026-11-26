@@ -53,7 +53,13 @@ async def simulate_chapter(
 ) -> bool:
     """复刻单章节请求序列；成功返回 True，数据不正确返回 False。"""
     name = chapter.location or chapter.id
-    emit(ChapterEvent(name=name, status=CHAPTER_RUNNING))
+    emit(
+        ChapterEvent(
+            name=name,
+            status=CHAPTER_RUNNING,
+            detail="已学 : %s 将学 : %d" % (chapter.learntime, learning_time),
+        )
+    )
     started = time.monotonic()
 
     common_data = {"uid": meta.uid, "cid": meta.cid, "scoid": chapter.id}

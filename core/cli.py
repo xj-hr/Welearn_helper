@@ -33,7 +33,10 @@ EXIT_CANCELLED = 5
 def _login(http: HttpClient, username: str, password: str, out: Callable[[str], None]) -> None:
     def sink(event) -> None:
         if isinstance(event, LogEvent) and event.level != LOG_DEBUG:
-            out(event.message)
+            if event.message == "登录成功":
+                out("登录成功！")
+            else:
+                out(event.message)
 
     WelearnSession(http, sink).login(username, password)
 
@@ -79,7 +82,7 @@ def _print_errors(out: Callable[[str], None], summary: SummaryEvent) -> None:
         "                Version : 0.3.0\n"
         "   基于GPL3.0，完全开源，免费，禁止二次倒卖或商用\n"
         "   https://www.github.com/Avenshy/WELearnToSleeep\n"
-        "                    仅供学习，勿滥用\n"
+        "                仅供学习，勿滥用\n"
         "***************************************************"
     )
 
@@ -144,8 +147,8 @@ def run_time_cli(
             elif isinstance(event, ChapterEvent):
                 if event.status == "running":
                     out("章节 : %s" % event.name)
-                elif event.status == "success":
-                    out("[完成] %s" % event.name)
+                    if event.detail:
+                        out(event.detail)
                 elif event.status == "failed":
                     out("[失败] %s %s" % (event.name, event.detail))
 
