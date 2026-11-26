@@ -3,6 +3,8 @@ import unittest
 from tests.qt_support import HAS_QT, ensure_app
 
 if HAS_QT:
+    from PySide6.QtGui import QCloseEvent
+
     from app.core.contract import ChapterRecord, Summary, TaskConfig, TaskMode, TaskState
     from app.main_window import MainWindow
 
@@ -94,6 +96,20 @@ class MainWindowTest(unittest.TestCase):
         self.assertEqual(self.window.monitor_page.info_way1.text(), "2 / 1")
         self.assertEqual(self.window.monitor_page.info_way2.text(), "2 / 1")
         self.assertEqual(self.window.monitor_page.result_stat.value_label.text(), "2 / 1")
+
+    def test_close_waits_until_runner_finishes(self):
+        busy = {"value": True}
+        self.window.client.is_busy = lambda: busy["value"]
+        self.window.client.shutdown = lambda: None
+
+        event = QCloseEvent()
+        self.window.closeEvent(event)
+        self.assertFalse(event.isAccepted())
+        self.assertTrue(self.window._closing)
+
+        busy["value"] = False
+        self.window._on_close_ready()
+        self.assertFalse(self.window._closing)
 
 
 if __name__ == "__main__":

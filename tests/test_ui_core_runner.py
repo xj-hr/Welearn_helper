@@ -13,6 +13,14 @@ if HAS_QT:
 LOCATION = "a&b&c&d&code_challenge=CH&f&state=ST"
 
 
+class _ClosableSession:
+    def __init__(self):
+        self.closed = False
+
+    def close(self):
+        self.closed = True
+
+
 async def fast_sleep(_seconds):
     return None
 
@@ -142,6 +150,32 @@ class CoreRunnerTest(unittest.TestCase):
         self.assertTrue(self._wait(lambda: len(self.finished) >= 1))
         self.assertEqual(self.prep_errors[-1][0], "LOGIN_FAILED")
         self.assertEqual(self.finished[-1], 3)
+
+    def test_shutdown_closes_idle_session(self):
+        session = _ClosableSession()
+        runner = CoreRunner(session_factory=lambda: session)
+        self.runner = runner
+        runner._session = session
+
+        runner.shutdown()
+
+        self.assertTrue(session.closed)
+        self.assertIsNone(runner._session)
+
+    def test_shutdown_defers_close_until_worker_done(self):
+        session = _ClosableSession()
+        runner = CoreRunner(session_factory=lambda: session)
+        self.runner = runner
+        runner._session = session
+        worker = object()
+        runner._worker = worker
+
+        runner.shutdown()
+        self.assertFalse(session.closed)
+
+        runner._on_done(worker, 0)
+        self.assertTrue(session.closed)
+        self.assertIsNone(runner._worker)
 
 
 if __name__ == "__main__":

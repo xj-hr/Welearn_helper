@@ -76,6 +76,7 @@ class MainWindow(QMainWindow):
 
         self.store = TaskStore(self)
         self.client = CoreRunner(self)
+        self._closing = False
 
         self._build()
         self._connect()
@@ -407,6 +408,8 @@ class MainWindow(QMainWindow):
         self.store.set_summary(summary)
 
     def _on_runner_finished(self) -> None:
+        if self._closing:
+            return
         if self.store.state in {
             TaskState.STARTING,
             TaskState.RUNNING,
@@ -419,5 +422,19 @@ class MainWindow(QMainWindow):
     # ---- 窗口 ----
 
     def closeEvent(self, event) -> None:
+        if self.client.is_busy():
+            if not self._closing:
+                self._closing = True
+                self.store.add_log("warning", "任务", "正在停止任务，完成后自动退出")
+                self.client.finished.connect(self._on_close_ready)
+            self.client.shutdown()
+            event.ignore()
+            return
         self.client.shutdown()
         super().closeEvent(event)
+
+    def _on_close_ready(self, _code: int = 0) -> None:
+        if not self._closing:
+            return
+        self._closing = False
+        self.close()

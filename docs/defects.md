@@ -1,7 +1,7 @@
 # 缺陷追踪
 
 更新：2026-11-26
-代码基线：`9b63ed2`（D4）+ 工作区 D5 改动
+代码基线：`039d4f3`（D5）+ 工作区 D1 改动
 关联文档：交接快照见 `README.md`；工作规则见 `AGENTS.md`
 
 ## 状态定义
@@ -27,7 +27,7 @@
 | 编号 | 级别 | 缺陷 | 依据（文件:行） | 状态 |
 |---|---|---|---|---|
 | D0 | P0 | 登录密文时间戳取整错误，服务端返回 `code=-1, msg="请求参数无效"` | `core/http.py:38`（修复前）；`legacy/welearn_time.py:52`；`legacy/welearn_accuracy.py:30` | 已确认修复 |
-| D1 | P1 | GUI 关闭时线程与请求竞态：2 秒后强关 session，worker 可能仍在运行 | `ui/app/core/core_runner.py:295-306`、`:62-63`；`ui/app/main_window.py:421-423` | 待修 |
+| D1 | P1 | GUI 关闭时线程与请求竞态：2 秒后强关 session，worker 可能仍在运行 | `ui/app/core/core_runner.py:300-343`、`:62-63`；`ui/app/main_window.py:424-440` | 已确认修复 |
 | D2 | P1 | 会话复用仅比对用户名，Cookie 失效后不会自动重登 | `ui/app/core/core_runner.py:102-113`；`ui_sidecar.py:186-218` | 待修 |
 | D3 | P1 | sidecar 课程与章节请求绕过 `HttpClient` 超时，可无限挂起；看门狗只报错不中断 | `ui_sidecar.py:224-227`、`:445-458`、`:608-620` | 待修 |
 | D4 | P1 | 正确率成功判定用方式1（`setscoinfo`），与文档要求的方式2（`savescoinfo`）不一致，且丢失分项统计 | `core/tasks/accuracy.py:95-123`、`:209-213`；`docs/core-api-design.md:304`；`legacy/welearn_accuracy.py:215-240` | 已确认修复 |
@@ -40,7 +40,7 @@
 | D11 | P3 | 异步流程内调用同步 HTTP，`concurrency=0` 为名义并发且阻塞事件循环 | `core/tasks/duration.py:68-73` | 待修 |
 | D12 | P3 | 取消仅在章节每秒循环与章节间检查，请求阻塞期间不可中断 | `core/tasks/duration.py:129-131`；`core/tasks/accuracy.py:186` | 待修 |
 | D13 | P3 | `_terminal_seen` 跨线程读写无同步（代码分析，未复现） | `ui/app/core/core_runner.py:78`、`:199-201` | 待修（未复现） |
-| D14 | P3 | 文档漂移：测试数仍写 95（实际 99），`core/cli.py` 注释称入口未切换 | `AGENTS.md:75`；`docs/core-api-design.md:400`；`core/cli.py:1-5` | 待修 |
+| D14 | P3 | 文档漂移：测试数仍写 95（实际 102），`core/cli.py` 注释称入口未切换 | `AGENTS.md:75`；`docs/core-api-design.md:400`；`core/cli.py:1-5` | 待修 |
 | D15 | P3 | `requirement.txt` 含无用依赖：`typing`（标准库，PyPI 包已弃用）、`bs4`（全仓库无引用） | `requirement.txt:3-4` | 待修 |
 | D16 | P3 | 测试缺口：`tests/` 无 `ui_sidecar` 协议用例，CLI 输出无黄金文件对比 | `tests/` 文件清单 | 待修 |
 | D17 | P3 | 正确率章节行格式与旧版不同：`detail` 不含正确率数值，旧版为 `正确率:100%  方式1:成功!!!  方式2:成功!!!` | `core/tasks/accuracy.py:114-123`；`core/cli.py:285-287`；`legacy/welearn_accuracy.py:214-240` | 待修 |
@@ -124,3 +124,29 @@ EXACT_MATCH=True
 ```
 
 结论：D5 已确认修复。正确率章节行仍未包含正确率数值，属 D17（P3），不阻塞本次对齐。
+
+### D1 GUI 关闭竞态
+
+| 项 | 内容 |
+|---|---|
+| 根因 | `shutdown()` 固定 `wait(2000)` 后直接关闭 session 并置空；worker 可能仍在使用会话，窗口销毁时 QThread 可能仍在运行 |
+| 修复 | `CoreRunner.is_busy()` 覆盖 worker 未收尾阶段；`shutdown()` 在 worker 存在时仅请求停止，session 由 `_on_done` 在收尾后关闭；`MainWindow.closeEvent` 忙时忽略关闭事件，停止任务并在 `finished` 后重试关闭；关闭期间不再误报「任务线程意外结束」 |
+| 修复位置 | `ui/app/core/core_runner.py:244`、`:300-343`；`ui/app/main_window.py:79`、`:410-440` |
+| 测试 | `tests/test_ui_core_runner.py:154-177`（空闲关闭、忙碌延迟关闭）；`tests/test_ui_main_window.py:100-112`（关闭等待线程） |
+| 限制 | 未设置强制终止超时；若线程永不结束，窗口保持打开。当前 HTTP 超时 15 秒、取消每秒检查，正常情况下可自行收尾 |
+
+确认证据（2026-11-26，WSL，offscreen Qt）：
+
+```text
+$ python3 -m unittest discover -s tests -t .
+Ran 102 tests in 3.041s
+OK
+
+$ python3 <py39 语法检查>
+PY39_SYNTAX_OK
+
+$ python3 -m compileall -q ui ui_sidecar.py
+UI_COMPILE_OK
+```
+
+结论：D1 已确认修复，无回退。

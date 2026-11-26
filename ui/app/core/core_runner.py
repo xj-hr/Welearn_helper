@@ -241,6 +241,7 @@ class CoreRunner(QObject):
         self._cancel = CancelToken()
         self._pause = PauseGate()
         self._terminal_seen = False
+        self._shutting_down = False
 
     # ---- 会话 ----
 
@@ -296,18 +297,26 @@ class CoreRunner(QObject):
         self._cancel.cancel()
         self._pause.request_resume()
 
+    def is_busy(self) -> bool:
+        """是否有 worker 尚未收尾（含完成信号待处理阶段）。"""
+        return self._worker is not None
+
     def shutdown(self) -> None:
         self.request_stop()
-        worker = self._worker
-        if worker is not None and worker.isRunning():
-            worker.wait(2000)
+        self._shutting_down = True
+        if self._worker is not None:
+            # 线程仍在收尾：由 _on_done 关闭会话，避免关闭正在使用的会话
+            return
+        self._close_session()
+
+    def _close_session(self) -> None:
         session = self._session
+        self._session = None
         if session is not None and hasattr(session, "close"):
             try:
                 session.close()
             except Exception:
                 pass
-        self._session = None
 
     # ---- 内部 ----
 
@@ -315,6 +324,7 @@ class CoreRunner(QObject):
         return self._worker is not None and self._worker.isRunning()
 
     def _start_worker(self, mode: str, config=None) -> None:
+        self._shutting_down = False
         worker = _RunnerWorker(self, mode, config)
         worker.done.connect(lambda code, w=worker: self._on_done(w, code))
         worker.finished.connect(worker.deleteLater)
@@ -324,4 +334,6 @@ class CoreRunner(QObject):
     def _on_done(self, worker: _RunnerWorker, code: int) -> None:
         if self._worker is worker:
             self._worker = None
+        if self._shutting_down:
+            self._close_session()
         self.finished.emit(code)
