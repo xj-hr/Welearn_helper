@@ -1,6 +1,7 @@
 """Welearn Helper 桌面界面入口。
 
-界面不直接发起网络请求，所有自动化动作由同目录外的 ui_sidecar.py 子进程完成。
+自动化任务在进程内由 ``ui/app/core/core_runner.py`` 调度 ``core`` 完成，
+不再依赖 sidecar 子进程。
 运行：python ui/main.py
 """
 

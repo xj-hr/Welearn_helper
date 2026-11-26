@@ -26,7 +26,8 @@
 | `tests/` | core 与 UI 单元测试（unittest + 录制式假 Session + offscreen Qt） | 禁止发起真实网络请求；无 PySide6 时 UI 用例自动跳过 |
 | `ui/main.py` | 桌面界面入口 | 可改 |
 | `ui/app/core/contract.py` | 配置与事件契约，对齐 sidecar 协议 | 字段变更需同步架构文档第 7 节 |
-| `ui/app/core/sidecar_client.py` | sidecar 子进程客户端与执行器 | 可改 |
+| `ui/app/core/sidecar_client.py` | sidecar 子进程客户端（W4 后保留为回退方案，主窗口不再使用） | 可改 |
+| `ui/app/core/core_runner.py` | 进程内执行器：QThread 调度 core，信号与主窗口对齐 | 可改；禁止绕过 core 直接发请求 |
 | `ui/app/core/output_parser.py` | 脚本输出行重组与章节解析，禁止依赖 Qt | 可改 |
 | `ui/app/core/sim_runner.py` | 模拟事件流，不发网络请求 | 可改，但不得引入网络调用 |
 | `ui/app/theme.py` | 设计令牌与 QSS | 新增颜色必须在此登记 |
@@ -68,7 +69,7 @@
 
 ## 5. UI 专项约束
 
-- 阶段边界：当前为阶段 2 的 W3（正确率任务 core），已完成 `core/tasks/duration.py` 与 `core/tasks/accuracy.py`，57 个 core 单测与 30 个 UI 单测通过。W4 起才允许切换 GUI 执行器；旧脚本在 W5 前保持原样可回滚。
+- 阶段边界：当前为阶段 2 的 W4（GUI 切换 CoreRunner），已完成 `core/tasks` 两类任务与进程内执行器，57 个 core 单测与 32 个 UI 单测通过。W5 起才允许把旧脚本改为薄壳；`ui_sidecar.py` 保留但不再接入主窗口。
 - 技术栈：PySide6 原生控件 + QSS；不引入 qfluentwidgets 等组件库。
 - 解耦：`ui/` 不得 import `welearn_time` 或 `welearn_accuracy`；跨层通信只通过 `contract.py` 定义的契约。
 - 状态机：按钮显隐与表单可编辑性只由 `TaskState` 推导，禁止页面各自判断。

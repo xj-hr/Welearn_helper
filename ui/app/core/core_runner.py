@@ -1,0 +1,323 @@
+"""GUI 进程内执行器：直接调度 core，不依赖 sidecar 子进程。
+
+对主窗口暴露与 ``SidecarClient`` 相同的信号与方法，便于替换。
+"""
+
+from __future__ import annotations
+
+import asyncio
+import sys
+from pathlib import Path
+from typing import Optional
+
+from PySide6.QtCore import QObject, QThread, Signal
+
+ROOT = Path(__file__).resolve().parents[3]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+
+from core.auth import WelearnSession  # noqa: E402
+from core.cancel import CancelToken, PauseGate  # noqa: E402
+from core.config import TaskConfig  # noqa: E402
+from core.course import list_courses, list_units, load_meta  # noqa: E402
+from core.errors import AuthError, CancelledError, WelearnError  # noqa: E402
+from core.events import (  # noqa: E402
+    LIFECYCLE_CANCELLED,
+    LIFECYCLE_COMPLETED,
+    LIFECYCLE_FAILED,
+    LIFECYCLE_PAUSED,
+    LIFECYCLE_PAUSING,
+    LIFECYCLE_RUNNING,
+    LIFECYCLE_STARTED,
+    ChapterEvent,
+    LifecycleEvent,
+    LogEvent,
+    ProgressEvent,
+    SummaryEvent,
+)
+from core.http import HttpClient, create_session  # noqa: E402
+from core.tasks.accuracy import run_accuracy  # noqa: E402
+from core.tasks.duration import run_duration  # noqa: E402
+
+from .contract import ChapterRecord, Summary, TaskConfig as UiTaskConfig, TaskState
+
+_STATE_MAP = {
+    LIFECYCLE_STARTED: TaskState.STARTING,
+    LIFECYCLE_RUNNING: TaskState.RUNNING,
+    LIFECYCLE_PAUSING: TaskState.PAUSING,
+    LIFECYCLE_PAUSED: TaskState.PAUSED,
+    LIFECYCLE_CANCELLED: TaskState.CANCELLED,
+    LIFECYCLE_COMPLETED: TaskState.COMPLETED,
+    LIFECYCLE_FAILED: TaskState.FAILED,
+}
+
+TERMINAL_STATES = frozenset(
+    {TaskState.COMPLETED, TaskState.FAILED, TaskState.CANCELLED}
+)
+
+
+class _RunnerWorker(QThread):
+    done = Signal(int)
+
+    def __init__(self, runner: "CoreRunner", mode: str, config=None) -> None:
+        super().__init__(runner)
+        self.runner = runner
+        self.mode = mode
+        self.config: Optional[UiTaskConfig] = config
+        self.code = 0
+
+    # ---- 事件转译 ----
+
+    def _event_sink(self, event) -> None:
+        runner = self.runner
+        if isinstance(event, LogEvent):
+            runner.log_emitted.emit(event.level, event.source, event.message)
+        elif isinstance(event, LifecycleEvent):
+            state = _STATE_MAP.get(event.kind)
+            if state is not None:
+                runner._terminal_seen = state in TERMINAL_STATES
+                runner.state_changed.emit(state)
+        elif isinstance(event, ProgressEvent):
+            runner.progress_changed.emit(event.done, event.total)
+        elif isinstance(event, ChapterEvent):
+            runner.chapter_updated.emit(
+                ChapterRecord(
+                    name=event.name,
+                    status=event.status,
+                    duration_ms=event.duration_ms,
+                    detail=event.detail,
+                )
+            )
+        elif isinstance(event, SummaryEvent):
+            runner.summary_ready.emit(
+                Summary(
+                    succeeded=event.succeeded,
+                    failed=event.failed,
+                    errors=list(event.errors),
+                )
+            )
+
+    # ---- 登录 ----
+
+    def _ensure_login(self, http: HttpClient) -> HttpClient:
+        runner = self.runner
+        if runner._session is not None and runner._login_user == runner._username:
+            return http
+        if runner._session is not None and runner._login_user and runner._login_user != runner._username:
+            runner._session = runner._session_factory()
+            http = HttpClient(runner._session)
+        session = WelearnSession(http, self._event_sink)
+        session.login(runner._username, runner._password)
+        runner._session = session.raw
+        runner._login_user = runner._username
+        return http
+
+    # ---- 线程主体 ----
+
+    def run(self) -> None:
+        try:
+            http = HttpClient(self.runner._ensure_session())
+            http = self._ensure_login(http)
+
+            if self.mode == "courses":
+                courses = list_courses(http)
+                self.runner.courses_ready.emit(
+                    [
+                        {"id": course.id, "name": course.name, "percent": course.percent}
+                        for course in courses
+                    ]
+                )
+            elif self.mode == "units":
+                meta = load_meta(http, self.config.course_id)
+                units = list_units(http, meta)
+                self.runner.units_ready.emit(
+                    [
+                        {
+                            "index": unit.index,
+                            "unitname": unit.unitname,
+                            "name": unit.name,
+                            "visible": unit.visible,
+                        }
+                        for unit in units
+                    ]
+                )
+            elif self.mode == "time":
+                core_config = self._core_config()
+                meta = load_meta(http, core_config.course_id)
+                asyncio.run(
+                    run_duration(
+                        http,
+                        meta,
+                        core_config,
+                        self._event_sink,
+                        self.runner._cancel,
+                        self.runner._pause,
+                        concurrency=1,
+                        sleep=self.runner._sleep,
+                    )
+                )
+            elif self.mode == "accuracy":
+                core_config = self._core_config()
+                run_accuracy(
+                    http,
+                    core_config,
+                    self._event_sink,
+                    self.runner._cancel,
+                )
+        except CancelledError:
+            self.code = 5
+        except AuthError as exc:
+            self._fail(exc.code, exc.message, terminal=self.mode in ("time", "accuracy"))
+            self.code = 3
+        except WelearnError as exc:
+            self._fail(exc.code, exc.message, terminal=self.mode in ("time", "accuracy"))
+            self.code = 4
+        except Exception as exc:
+            self._fail("UNEXPECTED", str(exc), terminal=self.mode in ("time", "accuracy"))
+            self.code = 1
+        finally:
+            self.done.emit(self.code)
+
+    def _core_config(self) -> TaskConfig:
+        config = self.config
+        return TaskConfig(
+            username=config.username,
+            password=config.password,
+            mode=config.mode.value,
+            course_id=config.course_id,
+            course_name=config.course_name,
+            unit_index=config.unit_index,
+            accuracy=_core_range(config.accuracy),
+            duration=_core_range(config.duration),
+        )
+
+    def _fail(self, code: str, message: str, terminal: bool) -> None:
+        if self.mode in ("courses", "units"):
+            self.runner.prep_failed.emit(code, message)
+            return
+        self.runner.error_raised.emit(code, message)
+        if terminal and not self.runner._terminal_seen:
+            self.runner._terminal_seen = True
+            self.runner.state_changed.emit(TaskState.FAILED)
+
+
+def _core_range(param):
+    from core.config import RangeParam
+
+    return RangeParam(
+        mode=param.mode,
+        fixed=param.fixed,
+        minimum=param.minimum,
+        maximum=param.maximum,
+    )
+
+
+class CoreRunner(QObject):
+    courses_ready = Signal(list)
+    units_ready = Signal(list)
+    prep_failed = Signal(str, str)
+    error_raised = Signal(str, str)
+
+    state_changed = Signal(object)
+    log_emitted = Signal(str, str, str)
+    progress_changed = Signal(int, int)
+    chapter_updated = Signal(object)
+    summary_ready = Signal(object)
+    finished = Signal(int)
+
+    def __init__(self, parent=None, session_factory=None, sleep=None) -> None:
+        super().__init__(parent)
+        self._session = None
+        self._login_user = ""
+        self._username = ""
+        self._password = ""
+        self._session_factory = session_factory or create_session
+        self._sleep = sleep or asyncio.sleep
+        self._worker: Optional[_RunnerWorker] = None
+        self._cancel = CancelToken()
+        self._pause = PauseGate()
+        self._terminal_seen = False
+
+    # ---- 会话 ----
+
+    def _ensure_session(self):
+        if self._session is None:
+            self._session = self._session_factory()
+        return self._session
+
+    # ---- 查询 ----
+
+    def prepare(self, username: str, password: str) -> None:
+        if self._busy():
+            return
+        self._username = username
+        self._password = password
+        self._start_worker("courses")
+
+    def request_units(self, course_id: str) -> None:
+        if self._busy():
+            return
+        if not self._username:
+            self.prep_failed.emit("CONFIG_INVALID", "请先填写账号并刷新课程")
+            return
+        config = UiTaskConfig(
+            username=self._username,
+            password=self._password,
+            course_id=str(course_id),
+        )
+        self._start_worker("units", config)
+
+    # ---- 执行器接口 ----
+
+    def isRunning(self) -> bool:
+        return self._busy() and self._worker.mode in ("time", "accuracy")
+
+    def start_task(self, config: UiTaskConfig) -> None:
+        if self._busy():
+            return
+        self._username = config.username
+        self._password = config.password
+        self._cancel = CancelToken()
+        self._pause = PauseGate()
+        self._terminal_seen = False
+        self._start_worker(config.mode.value, config)
+
+    def request_pause(self) -> None:
+        self._pause.request_pause()
+
+    def request_resume(self) -> None:
+        self._pause.request_resume()
+
+    def request_stop(self) -> None:
+        self._cancel.cancel()
+        self._pause.request_resume()
+
+    def shutdown(self) -> None:
+        self.request_stop()
+        worker = self._worker
+        if worker is not None and worker.isRunning():
+            worker.wait(2000)
+        session = self._session
+        if session is not None and hasattr(session, "close"):
+            try:
+                session.close()
+            except Exception:
+                pass
+        self._session = None
+
+    # ---- 内部 ----
+
+    def _busy(self) -> bool:
+        return self._worker is not None and self._worker.isRunning()
+
+    def _start_worker(self, mode: str, config=None) -> None:
+        worker = _RunnerWorker(self, mode, config)
+        worker.done.connect(lambda code, w=worker: self._on_done(w, code))
+        worker.finished.connect(worker.deleteLater)
+        self._worker = worker
+        worker.start()
+
+    def _on_done(self, worker: _RunnerWorker, code: int) -> None:
+        if self._worker is worker:
+            self._worker = None
+        self.finished.emit(code)

@@ -1,0 +1,148 @@
+import unittest
+
+from tests.qt_support import HAS_QT, ensure_app
+
+if HAS_QT:
+    from PySide6.QtCore import QEventLoop, QTimer
+
+    from app.core.contract import RangeParam, TaskConfig, TaskMode, TaskState
+    from app.core.core_runner import CoreRunner
+
+    from tests.fakes import FakeResponse, RecordingHttp
+
+LOCATION = "a&b&c&d&code_challenge=CH&f&state=ST"
+
+
+async def fast_sleep(_seconds):
+    return None
+
+
+@unittest.skipUnless(HAS_QT, "PySide6 未安装")
+class CoreRunnerTest(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.app = ensure_app()
+
+    def setUp(self):
+        self.runner = None
+        self.finished = []
+        self.courses = []
+        self.units = []
+        self.chapters = []
+        self.summaries = []
+        self.states = []
+        self.prep_errors = []
+
+    def tearDown(self):
+        if self.runner is not None:
+            self.runner.shutdown()
+            self.runner.deleteLater()
+        self.app.processEvents()
+
+    def _pump(self, ms: int) -> None:
+        loop = QEventLoop()
+        QTimer.singleShot(ms, loop.quit)
+        loop.exec()
+
+    def _wait(self, predicate, timeout_ms: int = 8000) -> bool:
+        import time
+
+        deadline = time.time() + timeout_ms / 1000
+        while time.time() < deadline:
+            self.app.processEvents()
+            if predicate():
+                return True
+            self._pump(50)
+        return predicate()
+
+    def _make_runner(self, responses):
+        session = RecordingHttp(responses)
+        runner = CoreRunner(session_factory=lambda: session, sleep=fast_sleep)
+        runner.courses_ready.connect(self.courses.append)
+        runner.units_ready.connect(self.units.append)
+        runner.prep_failed.connect(lambda code, message: self.prep_errors.append((code, message)))
+        runner.chapter_updated.connect(self.chapters.append)
+        runner.summary_ready.connect(self.summaries.append)
+        runner.state_changed.connect(self.states.append)
+        runner.finished.connect(self.finished.append)
+        self.runner = runner
+        return runner
+
+    @staticmethod
+    def _login_responses():
+        return [
+            FakeResponse(headers={"Location": LOCATION}),
+            FakeResponse(payload={"code": 0, "data": "/next"}),
+            FakeResponse(status_code=200),
+        ]
+
+    def test_prepare_units_and_time_task(self):
+        responses = self._login_responses() + [
+            FakeResponse(payload={"clist": [{"cid": 295, "name": "课程", "per": 25}]}),
+            FakeResponse(),
+            FakeResponse(text='{"uid":1001,"classid":"2002"}'),
+            FakeResponse(payload={"info": [{"unitname": "Unit 01", "name": "U1", "visible": "true"}]}),
+            FakeResponse(),
+            FakeResponse(text='{"uid":1001,"classid":"2002"}'),
+            FakeResponse(payload={"info": [{"unitname": "Unit 01", "name": "U1", "visible": "true"}]}),
+            FakeResponse(
+                payload={
+                    "info": [
+                        {
+                            "id": "9001",
+                            "location": "Unit 1 › A",
+                            "learntime": "00:00:00",
+                            "isvisible": "true",
+                            "iscomplete": "未完成",
+                        }
+                    ]
+                }
+            ),
+            FakeResponse(payload={"comment": "{}"}),
+            FakeResponse(text=""),
+            FakeResponse(text=""),
+        ]
+        runner = self._make_runner(responses)
+
+        runner.prepare("u", "p")
+        self.assertTrue(self._wait(lambda: len(self.finished) >= 1))
+        self.assertEqual(self.courses[0][0]["id"], "295")
+
+        runner.request_units("295")
+        self.assertTrue(self._wait(lambda: len(self.finished) >= 2))
+        self.assertEqual(self.units[0][0]["index"], 1)
+
+        config = TaskConfig(
+            username="u",
+            password="p",
+            mode=TaskMode.TIME,
+            course_id="295",
+            unit_index=1,
+            duration=RangeParam(fixed=1),
+        )
+        runner.start_task(config)
+        self.assertTrue(
+            self._wait(
+                lambda: len(self.finished) >= 3
+                and any(state is TaskState.COMPLETED for state in self.states)
+            )
+        )
+        self.assertEqual(self.states[-1], TaskState.COMPLETED)
+        self.assertEqual(self.chapters[-1].status, "success")
+        self.assertEqual(self.summaries[-1].succeeded, 1)
+
+    def test_prepare_auth_failure(self):
+        responses = [
+            FakeResponse(headers={"Location": LOCATION}),
+            FakeResponse(payload={"code": 1}),
+        ]
+        runner = self._make_runner(responses)
+        runner.prepare("u", "bad")
+
+        self.assertTrue(self._wait(lambda: len(self.finished) >= 1))
+        self.assertEqual(self.prep_errors[-1][0], "LOGIN_FAILED")
+        self.assertEqual(self.finished[-1], 3)
+
+
+if __name__ == "__main__":
+    unittest.main()

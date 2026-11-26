@@ -1,6 +1,6 @@
 # 阶段 2：Core API 设计文档
 
-状态：W1 已完成（core 基础模块 + 25 个单测）；W2 已完成（时长任务 + 11 个单测）；W3 已完成（正确率任务 + 10 个单测）；W4–W5 未实施
+状态：W1 已完成（core 基础模块 + 25 个单测）；W2 已完成（时长任务 + 11 个单测）；W3 已完成（正确率任务 + 10 个单测）；W4 已完成（GUI 切换 CoreRunner + 2 个线程级测试）；W5 未实施
 依据：[ui-architecture.md](ui-architecture.md) §7.7、§9 阶段 2，以及 `welearn_time.py`、`welearn_accuracy.py` 现有实现
 约束：运行时含 Dockerfile 的 Python 3.9；core 不得使用 3.10+ 语法，不新增第三方依赖
 

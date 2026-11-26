@@ -19,7 +19,7 @@ from PySide6.QtWidgets import (
 )
 
 from .core.contract import EDITABLE_STATES, Summary, TaskMode, TaskState, mask_username
-from .core.sidecar_client import SidecarClient
+from .core.core_runner import CoreRunner
 from .core.store import TaskStore
 from .pages.config_page import ConfigPage
 from .pages.log_page import LogPage
@@ -75,7 +75,7 @@ class MainWindow(QMainWindow):
         self.setMinimumSize(1040, 660)
 
         self.store = TaskStore(self)
-        self.client = SidecarClient(self)
+        self.client = CoreRunner(self)
 
         self._build()
         self._connect()

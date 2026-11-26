@@ -850,6 +850,7 @@ UI → sidecar（每行一个 JSON）：
 | 正确率模式 | 代答 `welearn_accuracy_run()` 的 `ask`；章节事件由 `output_parser.AccuracyParser` 从输出解析；不支持暂停，停止即终止进程 |
 | UI 接线 | 课程/单元下拉改为真实查询；`MainWindow` 使用 `SidecarClient` 替换 `SimulatedRunner`；正确率模式进度显示为「总数未知」 |
 | WSLg 真机验收 | 通过：课程刷新、启动、章节边界暂停、继续、停止、日志与监控联动；过程中修复了登录阶段误发 `starting` 状态、关闭进程误报 `PROCESS_CRASH` 两个缺陷 |
+| W4 GUI 执行器 | 主窗口改用 `CoreRunner`（QThread + `core/`）；`ui_sidecar.py` 与 `sidecar_client.py` 保留为回退方案，不再接入主窗口 |
 | 未验证 | 真实账号下的登录、课程刷新与两类任务完整跑通（需用户本地执行） |
 
 ### 阶段 2：Core API 重构
