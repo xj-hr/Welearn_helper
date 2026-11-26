@@ -32,7 +32,11 @@ if (-not (Test-Path $venvPy)) {
     if ($LASTEXITCODE -ne 0) { throw "创建 venv 失败" }
 }
 & $venvPy -m pip install --disable-pip-version-check -q -i $Mirror -r (Join-Path $root "requirements-ui.txt") pyinstaller
-if ($LASTEXITCODE -ne 0) { throw "安装构建依赖失败" }
+if ($LASTEXITCODE -ne 0) {
+    Write-Output "镜像安装失败，改用默认 PyPI 重试"
+    & $venvPy -m pip install --disable-pip-version-check -r (Join-Path $root "requirements-ui.txt") pyinstaller
+    if ($LASTEXITCODE -ne 0) { throw "安装构建依赖失败" }
+}
 
 $depsDir = Join-Path $venv "Lib\site-packages\tls_client\dependencies"
 $dll = Get-ChildItem $depsDir -Filter "tls-client-*64.dll" | Select-Object -First 1
@@ -62,6 +66,9 @@ try {
     }
 } finally {
     if ($proc -and -not $proc.HasExited) { Stop-Process -Id $proc.Id -Force }
+    # PyInstaller 单文件会派生子进程，按路径结束，避免占用 exe
+    Get-Process -Name "WelearnHelper-GUI" -ErrorAction SilentlyContinue |
+        Where-Object { $_.Path -eq $exe } | Stop-Process -Force
     $env:APPDATA = $oldAppData
     $env:QT_QPA_PLATFORM = $oldQt
 }

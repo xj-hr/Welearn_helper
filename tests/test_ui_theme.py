@@ -44,6 +44,35 @@ class ThemeTest(unittest.TestCase):
         self.assertTrue(self.app.styleSheet())
         self.assertIn(theme.COLORS["bg_base"], self.app.styleSheet())
 
+    def test_scroll_area_background_survives_dark_palette(self):
+        from PySide6.QtGui import QColor, QPalette
+        from PySide6.QtWidgets import QScrollArea, QWidget
+
+        scroll = QScrollArea()
+        scroll.setWidget(QWidget())
+        dark = QPalette(scroll.palette())
+        dark.setColor(QPalette.Base, QColor("#000000"))
+        dark.setColor(QPalette.Window, QColor("#000000"))
+        self.app.setPalette(dark)
+
+        theme.apply_theme(self.app)
+
+        self.assertEqual(
+            scroll.viewport().palette().color(QPalette.Base).name(),
+            theme.COLORS["bg_surface"].lower(),
+        )
+        self.assertEqual(
+            scroll.viewport().palette().color(QPalette.Window).name(),
+            theme.COLORS["bg_surface"].lower(),
+        )
+
+    def test_scroll_area_stylesheet_sets_surface(self):
+        self.assertIn(
+            "QScrollArea {\n    border: none;\n    background-color: %s;"
+            % theme.COLORS["bg_surface"],
+            self.qss,
+        )
+
 
 if __name__ == "__main__":
     unittest.main()

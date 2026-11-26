@@ -5,7 +5,7 @@
 
 from __future__ import annotations
 
-from PySide6.QtGui import QFont, QFontDatabase
+from PySide6.QtGui import QColor, QFont, QFontDatabase, QPalette
 from PySide6.QtWidgets import QApplication, QWidget
 
 COLORS = {
@@ -57,6 +57,10 @@ QMainWindow, QWidget#Root {
 }
 
 QWidget#Sheet {
+    background-color: @surface@;
+}
+
+QStackedWidget {
     background-color: @surface@;
 }
 
@@ -533,7 +537,11 @@ QListWidget {
 
 QScrollArea {
     border: none;
-    background-color: transparent;
+    background-color: @surface@;
+}
+
+QScrollArea > QWidget > QWidget {
+    background-color: @surface@;
 }
 
 QScrollBar:vertical {
@@ -645,9 +653,28 @@ def set_letter_spacing(widget: QWidget, pixels: float) -> None:
     widget.setFont(font)
 
 
+def _apply_palette(app: QApplication) -> None:
+    """固定浅色调色板，避免系统深色模式把视口画成黑色。"""
+    palette = app.palette()
+    palette.setColor(QPalette.Window, QColor(COLORS["bg_surface"]))
+    palette.setColor(QPalette.Base, QColor(COLORS["bg_surface"]))
+    palette.setColor(QPalette.AlternateBase, QColor(COLORS["bg_subtle"]))
+    palette.setColor(QPalette.Button, QColor(COLORS["bg_surface"]))
+    palette.setColor(QPalette.WindowText, QColor(COLORS["text_primary"]))
+    palette.setColor(QPalette.Text, QColor(COLORS["text_primary"]))
+    palette.setColor(QPalette.ButtonText, QColor(COLORS["text_primary"]))
+    palette.setColor(QPalette.Highlight, QColor(COLORS["brand_primary"]))
+    palette.setColor(QPalette.HighlightedText, QColor(COLORS["bg_surface"]))
+    palette.setColor(QPalette.ToolTipBase, QColor(COLORS["bg_raised"]))
+    palette.setColor(QPalette.ToolTipText, QColor(COLORS["text_primary"]))
+    palette.setColor(QPalette.PlaceholderText, QColor(COLORS["text_muted"]))
+    app.setPalette(palette)
+
+
 def apply_theme(app: QApplication) -> None:
-    """应用 Fusion 风格、字体与全局样式表。"""
+    """应用 Fusion 风格、浅色调色板、字体与全局样式表。"""
     app.setStyle("Fusion")
+    _apply_palette(app)
     font = body_font(10.0)
     app.setFont(font)
     app.setStyleSheet(build_stylesheet())
