@@ -1,29 +1,103 @@
-# 声明
+# Welearn Helper
 
-本项目原作者为https://github.com/Avenshy
+WeLearn 平台（上海外语教育出版社）课程辅助工具，提供 CLI 与桌面 GUI。本仓库是原作者 Avenshy 停止维护后的修复与重构版本。
 
-原项目已停止更新维护，无法直接使用，现进行修正调整后已恢复其原功能
+> 本文件同时是新会话交接文档：新会话先读本文件与 [AGENTS.md](AGENTS.md)，缺陷状态以 [docs/defects.md](docs/defects.md) 为准。每次任务结束必须更新「交接快照」与「近期变更」两节。
 
-该脚本版权归于原作者，本项目仅进行修复优化
+## 声明
 
+- 原作者：<https://github.com/Avenshy>
+- 原项目已停止更新维护，本仓库修复后恢复其功能
+- 版权归原作者，本项目仅做修复与优化
 
+## 交接快照
 
-# 使用
+| 项 | 值 |
+|---|---|
+| 更新日期 | 2026-11-26 |
+| 分支 | `main` |
+| 最新代码提交 | `9b63ed2 fix(accuracy): 双方式成功判定与分项统计（D4）` |
+| 同步状态 | 截至 D4 提交，本地领先 `origin/main` 12 个提交，未 push |
+| 工作区 | 干净（交接与追踪文档随本次更新提交） |
+| 测试 | 98 个通过（`unittest`，WSL Python 3.12.3） |
+| 阶段 | 阶段 2 W1–W6 完成；缺陷修复进行中 |
+| 当前阻塞 | 无 |
+| 下一步 | 处理 D5（CLI 输出对齐）等待修项；真实任务回归需授权 |
 
-双击.bat文件，按照提示进行操作即可
+## 快速开始
 
-或者手动运行main.py文件
+### 环境
 
+| 项 | 事实 |
+|---|---|
+| 运行时 | Dockerfile 指定 Python 3.9；本机 WSL 为 3.12.3 |
+| Windows 解释器 | `python` 为 msys64 3.14.6，无 pip，未验证可运行 |
+| 脚本依赖 | `requirement.txt`：`requests`、`asyncio`、`bs4`、`typing`、`tls_client` |
+| GUI 依赖 | PySide6 6.12.0，仅用于 `ui/`，未写入 `requirement.txt` |
+| 打包 | `一键启动.bat`、`dist/main.exe`（PyInstaller 产物） |
 
+### 命令（优先 WSL）
 
-# 更新日志
+| 目的 | 命令 |
+|---|---|
+| 全量单测 | `wsl.exe -e bash -lc "cd /mnt/f/Welearn_helper && python3 -m unittest discover -s tests -t ."` |
+| 3.9 语法检查 | 用 `ast.parse(..., feature_version=(3, 9))` 遍历 `core/` 与 `tests/` |
+| UI 编译检查 | `python3 -m compileall -q ui ui_sidecar.py` |
+| 启动 CLI | `python main.py` 或双击 `一键启动.bat` |
+| 启动 GUI（WSLg） | `DISPLAY=:0 python3 ui/main.py` |
+| 无图形验证 | `QT_QPA_PLATFORM=offscreen python3 <测试脚本>` |
+| sidecar | `python -u ui_sidecar.py`（stdout 仅输出 JSON Lines） |
 
-2024.12.18
+## 目录结构
 
-增加了main.py聚合 并且在 dist/ 有可执行文件可供使用
+| 路径 | 职责 |
+|---|---|
+| `main.py` | CLI 菜单入口 |
+| `welearn_time.py` / `welearn_accuracy.py` | core 薄壳，保留旧函数名 |
+| `core/` | 配置、认证、课程、任务与事件；禁止依赖 Qt、禁止 3.10+ 语法 |
+| `legacy/` | 旧脚本实现归档，仅供 `ui_sidecar.py` 回退使用 |
+| `ui/main.py` | 桌面界面入口 |
+| `ui/app/core/` | `contract.py` 契约、`core_runner.py` 进程内执行器、`sidecar_client.py` 回退、`output_parser.py` 输出解析 |
+| `ui/app/pages/` | 配置、监控、日志、设置页 |
+| `tests/` | core 与 UI 单元测试（unittest + 录制式假 Session + offscreen Qt） |
+| `docs/` | 架构基线与缺陷追踪 |
+| `AGENTS.md` | agent 工作规则（修改代码前必读） |
 
+## 架构要点
 
+1. 依赖方向：`ui/` 与 CLI 单向依赖 `core/`；`core` 不依赖 Qt；`legacy/` 仅供 sidecar 回退。
+2. 登录链路：`GET prelogin` 取 `code_challenge`/`state` → `POST https://sso.sflep.com/idsvr/account/login`（`rturl/account/pwd/ts`）→ 跟随 301/302/303/307/308 → `code == 0` 成功。
+3. 登录密文：`pwd = base64("<ts>*<密码hex>")`，`ts = floor(t0/100)*100 + 校验余数`，服务端校验 `ts % 100` 等于余数；取整写错会返回 `请求参数无效`（D0，勿回退）。
+4. 任务事件：`LifecycleEvent`、`ProgressEvent`、`ChapterEvent`、`SummaryEvent`、`LogEvent`；UI 状态只由 `TaskState` 推导。
+5. 正确率口径：方式1（`setscoinfo`）与方式2（`savescoinfo`）均返回 `"ret":0` 才计章节成功；`SummaryEvent` 含 `way1_*`/`way2_*` 分项（D4）。
+6. 暂停语义：仅时长任务、仅在章节边界生效，保留 `PAUSING` 中间态。
 
-2025.6.3
+## 缺陷与追踪
 
-更新登录逻辑，修复了无法正常登录的问题
+- 追踪入口：[docs/defects.md](docs/defects.md)，状态枚举为待修 / 处理中 / 待确认 / 已确认修复 / 未验证 / 已关闭。
+- 已确认修复：D0（登录密文取整）、D4（正确率口径与分项统计）。
+- 主要待修：D1 GUI 关闭竞态、D2 会话失效不重登、D3 sidecar 请求无超时、D5 CLI 输出未对齐、D6 sidecar `os._exit` 等。
+- README 只保留摘要，缺陷的级别、依据行号与验证证据一律以 `docs/defects.md` 为准。
+
+## 近期变更
+
+| 日期 | 内容 |
+|---|---|
+| 2026-11-26 | D0：修正登录密文时间戳取整，恢复真实登录；D4：正确率改为双方式判定并恢复分项统计；本 README 重写为交接文档 |
+| 2026-11-25 | 阶段 2 W4–W6：进程内 CoreRunner、CLI 薄壳、验收记录 |
+| 2025-06-03 | 更新登录逻辑，修复无法登录的问题 |
+| 2024-12-18 | 增加 `main.py` 聚合，`dist/` 提供可执行文件 |
+
+## 交接注意事项
+
+1. 密码不得写入日志、配置文件或命令行参数；验证脚本放系统临时目录。
+2. 真实任务会写入课程数据，执行前需获得明确授权。
+3. 不主动执行 commit、push、删除、批量覆盖；改动前先列影响清单。
+4. 修改 `ui/app/core/contract.py` 必须同步 [docs/ui-architecture.md](docs/ui-architecture.md) 第 7 节与相关页面。
+5. 发现计划外问题只提示，不擅自扩大改动范围；无法确认的信息标注「未验证」。
+
+## 维护约定
+
+- 每次任务结束更新本文件「交接快照」与「近期变更」；数据以当次命令输出为准。
+- 缺陷状态、修复证据只在 [docs/defects.md](docs/defects.md) 更新，本文件不重复明细。
+- 目录职责或验证命令变化时，同步更新本文件与 `AGENTS.md`。

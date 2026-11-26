@@ -1,0 +1,99 @@
+# 缺陷追踪
+
+更新：2026-11-26
+代码基线：`cbcdc72`（D0）+ 工作区 D4 改动
+关联文档：交接快照见 `README.md`；工作规则见 `AGENTS.md`
+
+## 状态定义
+
+| 状态 | 含义 | 进入条件 |
+|---|---|---|
+| 待修 | 已确认存在，尚未处理 | 代码依据成立 |
+| 处理中 | 正在修改 | 已开始改动 |
+| 待确认 | 代码已改，等待验证 | 改动完成 |
+| 已确认修复 | 验证通过 | 附命令与输出证据 |
+| 未验证 | 分析成立但未实际触发 | 需标注「未验证」 |
+| 已关闭 | 确认无需修复 | 必须写明原因 |
+
+维护规则：
+
+1. 修复提交必须回填「确认证据」，含命令、输出摘要与日期。
+2. 未实际验证的项不得标为「已确认修复」。
+3. 新增缺陷追加新编号，不复用旧编号；状态变更需同步本文件。
+4. 级别定义：P1 影响正确性或稳定性；P2 影响可靠性或边界行为；P3 影响可维护性。
+
+## 缺陷清单
+
+| 编号 | 级别 | 缺陷 | 依据（文件:行） | 状态 |
+|---|---|---|---|---|
+| D0 | P0 | 登录密文时间戳取整错误，服务端返回 `code=-1, msg="请求参数无效"` | `core/http.py:38`（修复前）；`legacy/welearn_time.py:52`；`legacy/welearn_accuracy.py:30` | 已确认修复 |
+| D1 | P1 | GUI 关闭时线程与请求竞态：2 秒后强关 session，worker 可能仍在运行 | `ui/app/core/core_runner.py:295-306`、`:62-63`；`ui/app/main_window.py:421-423` | 待修 |
+| D2 | P1 | 会话复用仅比对用户名，Cookie 失效后不会自动重登 | `ui/app/core/core_runner.py:102-113`；`ui_sidecar.py:186-218` | 待修 |
+| D3 | P1 | sidecar 课程与章节请求绕过 `HttpClient` 超时，可无限挂起；看门狗只报错不中断 | `ui_sidecar.py:224-227`、`:445-458`、`:608-620` | 待修 |
+| D4 | P1 | 正确率成功判定用方式1（`setscoinfo`），与文档要求的方式2（`savescoinfo`）不一致，且丢失分项统计 | `core/tasks/accuracy.py:95-123`、`:209-213`；`docs/core-api-design.md:304`；`legacy/welearn_accuracy.py:215-240` | 已确认修复 |
+| D5 | P1 | CLI 输出未对齐：心跳行缺失、单单元结束提示缺失、正确率汇总格式不同 | `legacy/welearn_time.py:347-352`、`:387`、`:393-400`；`core/cli.py:143-166`、`:257-262`；`docs/core-api-design.md:403` | 待修 |
+| D6 | P2 | sidecar 停止正确率任务使用 `os._exit` 强退，跳过清理与后续事件 | `ui_sidecar.py:580-585` | 待修 |
+| D7 | P2 | 课程序号输入 0 时 `courses[-1]` 选中最后一门课程 | `core/cli.py:107-112`、`:196-201` | 待修 |
+| D8 | P2 | 登录重定向未解析相对 `Location`（当前平台返回绝对地址，未触发） | `core/auth.py:170-181` | 待修（未验证） |
+| D9 | P2 | prelogin 跳转参数按 `split("&")[4]/[6]` 位置硬编码 | `core/auth.py:109-114` | 待修 |
+| D10 | P2 | 仅登录有退避重试，课程与章节请求无重试 | `core/http.py:45-72`；`core/auth.py:79-98` | 待修 |
+| D11 | P3 | 异步流程内调用同步 HTTP，`concurrency=0` 为名义并发且阻塞事件循环 | `core/tasks/duration.py:68-73` | 待修 |
+| D12 | P3 | 取消仅在章节每秒循环与章节间检查，请求阻塞期间不可中断 | `core/tasks/duration.py:129-131`；`core/tasks/accuracy.py:186` | 待修 |
+| D13 | P3 | `_terminal_seen` 跨线程读写无同步（代码分析，未复现） | `ui/app/core/core_runner.py:78`、`:199-201` | 待修（未复现） |
+| D14 | P3 | 文档漂移：测试数仍写 95（实际 98），`core/cli.py` 注释称入口未切换 | `AGENTS.md:75`；`docs/core-api-design.md:400`；`core/cli.py:1-5` | 待修 |
+| D15 | P3 | `requirement.txt` 含无用依赖：`typing`（标准库，PyPI 包已弃用）、`bs4`（全仓库无引用） | `requirement.txt:3-4` | 待修 |
+| D16 | P3 | 测试缺口：`tests/` 无 `ui_sidecar` 协议用例，CLI 输出无黄金文件对比 | `tests/` 文件清单 | 待修 |
+
+## 已修复确认记录
+
+### D0 登录密文时间戳取整错误
+
+| 项 | 内容 |
+|---|---|
+| 根因 | `t1 = int((t0 / 100) * 100 + remainder)` 等价于 `t0 + remainder`，导致 `t1 % 100` 与校验余数不一致；服务端以 `请求参数无效` 拒绝 |
+| 修复 | 改为 `int(t0 / 100) * 100 + remainder`，与 `common.js:10` 的 `Math.floor(T0 / 100) * 100 + remainder` 对齐；`legacy/` 两处同步 |
+| 修复位置 | `core/http.py:38`；`legacy/welearn_time.py:52`；`legacy/welearn_accuracy.py:30` |
+| 回归用例 | `tests/test_auth.py:118-137`（`CipherTextTest`，覆盖 `t0` 末两位 00/34/99） |
+| 对照依据 | 浏览器实登捕获的 `pwd/ts` 满足 `ts % 100 == 余数`；程序旧值为 68 ≠ 34；篡改 `ts` 可复现 `请求参数无效`；修正后实登 `code=0` |
+
+确认证据（2026-11-26，WSL）：
+
+```text
+$ python3 -m unittest discover -s tests -t .
+Ran 96 tests in 2.452s
+OK
+
+$ python3 <py39 语法检查>
+PY39_SYNTAX_OK
+
+$ python3 <core.auth 真实登录>
+CORE_LOGIN_OK
+```
+
+结论：D0 已确认修复，无回退。
+
+### D4 正确率成功口径与分项统计
+
+| 项 | 内容 |
+|---|---|
+| 成功口径 | 方式1（`setscoinfo`）与方式2（`savescoinfo`）均返回 `"ret":0` 才计章节成功 |
+| 分项统计 | `SummaryEvent` 与 UI `Summary` 新增 `way1_succeeded/way1_failed/way2_succeeded/way2_failed`；CLI 输出「总计」分项；sidecar 解析与协议同步 |
+| 修复位置 | `core/tasks/accuracy.py:114`、`:208-256`；`core/events.py:60-68`；`core/cli.py:257-262`；`ui/app/core/contract.py:141-149`；`ui/app/core/core_runner.py:92-101`；`ui/app/core/sidecar_client.py:212-220`；`ui/app/core/output_parser.py:71-80`、`:105-123`；`ui_sidecar.py:328-346`、`:516-545`；`ui/app/pages/monitor_page.py:151-169`、`:347-351` |
+| 测试 | `tests/test_accuracy.py` 分项断言与「方式2失败判定」；`tests/test_cli.py` 分项输出断言；`tests/test_ui_main_window.py` 监控页分项展示断言 |
+| 文档 | `docs/core-api-design.md:304`；`docs/ui-architecture.md:671`；`docs/defects.md` 本记录 |
+
+确认证据（2026-11-26，WSL）：
+
+```text
+$ python3 -m unittest discover -s tests -t .
+Ran 98 tests in 2.945s
+OK
+
+$ python3 <py39 语法检查>
+PY39_SYNTAX_OK
+
+$ python3 -m compileall -q ui ui_sidecar.py
+UI_COMPILE_OK
+```
+
+结论：D4 已确认修复；CLI 心跳行、单单元结束提示等其余输出差异仍由 D5 跟踪。

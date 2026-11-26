@@ -33,7 +33,9 @@
 | `ui/app/core/output_parser.py` | 脚本输出行重组与章节解析，禁止依赖 Qt | 可改 |
 | `ui/app/core/sim_runner.py` | 模拟事件流，不发网络请求 | 可改，但不得引入网络调用 |
 | `ui/app/theme.py` | 设计令牌与 QSS | 新增颜色必须在此登记 |
+| `README.md` | 新会话交接与状态快照 | 每次任务结束更新「交接快照」与「近期变更」 |
 | `docs/ui-architecture.md` | 架构基线 | 可改，须与代码保持一致 |
+| `docs/defects.md` | 缺陷追踪与修复确认记录 | 状态变更须附命令与输出证据 |
 | `requirement.txt` | 现有脚本依赖 | 禁止添加 GUI 依赖 |
 
 ## 3. 命令
