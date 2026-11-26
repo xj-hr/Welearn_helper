@@ -7,6 +7,8 @@ W5 先落地适配层，``main.py`` 与 ``welearn_*.py`` 暂不切换；
 from __future__ import annotations
 
 import asyncio
+import sys
+import time
 from typing import Callable, Optional
 
 from .auth import WelearnSession
@@ -21,7 +23,7 @@ from .events import (
 )
 from .http import HttpClient, create_session
 from .tasks.accuracy import run_accuracy
-from .tasks.duration import run_duration
+from .tasks.duration import REQUEST_INTERVAL, run_duration
 
 EXIT_OK = 0
 EXIT_CONFIG = 2
@@ -77,14 +79,28 @@ def _print_errors(out: Callable[[str], None], summary: SummaryEvent) -> None:
     for index, name in enumerate(summary.errors, start=1):
         out("第%d个错误:%s" % (index, name))
     out(
-        "\n\n"
+        "\n\n\n"
         "**********  Created By Avenshy & SSmJaE  **********\n"
         "                Version : 0.3.0\n"
         "   基于GPL3.0，完全开源，免费，禁止二次倒卖或商用\n"
         "   https://www.github.com/Avenshy/WELearnToSleeep\n"
         "                仅供学习，勿滥用\n"
         "***************************************************"
+        "\n\n\n\n"
     )
+
+
+async def _heartbeat(
+    expected: int, write: Callable[[str], None], sleep
+) -> None:
+    """复刻旧版每秒心跳行（回车覆盖，不换行）。"""
+    started = time.monotonic()
+    for _ in range(expected):
+        write(
+            "\r预计学习时长 : %d 已学习时长 : %d"
+            % (expected, int(time.monotonic() - started))
+        )
+        await sleep(1)
 
 
 def run_time_cli(
@@ -92,80 +108,100 @@ def run_time_cli(
     out: Callable[[str], None] = print,
     http: Optional[HttpClient] = None,
     sleep=asyncio.sleep,
+    write: Optional[Callable[[str], None]] = None,
 ) -> int:
     """旧版「学习时长」交互的 core 适配入口。"""
     http = http or HttpClient(create_session())
+    write = write or sys.stdout.write
     try:
         username = ask("请输入用户名=>")
         password = ask("请输入密码=>")
         _login(http, username, password, out)
 
-        courses = list_courses(http)
-        for index, course in enumerate(courses, start=1):
-            out("[id:%2d]  完成度 %3d%%  %s" % (index, course.percent, course.name))
+        while True:
+            courses = list_courses(http)
+            for index, course in enumerate(courses, start=1):
+                out("[id:%2d]  完成度 %3d%%  %s" % (index, course.percent, course.name))
 
-        try:
-            course_index = int(ask("\n请输入需要刷时长的课程id（id为上方[]内的序号）: "))
-            course = courses[course_index - 1]
-        except (ValueError, IndexError):
-            out("课程序号异常")
-            return EXIT_CONFIG
+            try:
+                course_index = int(ask("\n请输入需要刷时长的课程id（id为上方[]内的序号）: "))
+                course = courses[course_index - 1]
+            except (ValueError, IndexError):
+                out("课程序号异常")
+                return EXIT_CONFIG
 
-        meta = load_meta(http, course.id)
-        units = list_units(http, meta)
-        out("\n\n")
-        out("[id: 0]  按顺序刷全部单元学习时长")
-        for unit in units:
-            out("[id:%2d]  %s  %s" % (unit.index, unit.unitname, unit.name))
-        out("\n\n")
+            meta = load_meta(http, course.id)
+            units = list_units(http, meta)
+            out("\n\n")
+            out("[id: 0]  按顺序刷全部单元学习时长")
+            for unit in units:
+                out("[id:%2d]  %s  %s" % (unit.index, unit.unitname, unit.name))
+            out("\n\n")
 
-        try:
-            unit_index = int(ask("请选择要刷时长的单元id（id为上方[]内的序号，输入0为刷全部单元）： "))
-        except ValueError:
-            out("单元序号异常")
-            return EXIT_CONFIG
-        if unit_index < 0 or unit_index > len(units):
-            out("单元序号异常")
-            return EXIT_CONFIG
+            try:
+                unit_index = int(ask("请选择要刷时长的单元id（id为上方[]内的序号，输入0为刷全部单元）： "))
+            except ValueError:
+                out("单元序号异常")
+                return EXIT_CONFIG
+            if unit_index < 0 or unit_index > len(units):
+                out("单元序号异常")
+                return EXIT_CONFIG
 
-        out(
-            "\n\n"
-            "模式1:每个练习增加指定学习时长，请直接输入时间\n"
-            "如:希望每个练习增加30秒，则输入 30\n\n"
-            "模式2:每个练习增加随机时长，请输入时间上下限并用英文逗号隔开\n"
-            "如:希望每个练习增加10～30秒，则输入 10,30\n\n\n"
-        )
-        duration = _parse_range(ask("请严格按照以上格式输入: "), 1, 86400)
-        if duration is None:
-            out("格式异常")
-            return EXIT_CONFIG
+            out(
+                "\n\n"
+                "模式1:每个练习增加指定学习时长，请直接输入时间\n"
+                "如:希望每个练习增加30秒，则输入 30\n\n"
+                "模式2:每个练习增加随机时长，请输入时间上下限并用英文逗号隔开\n"
+                "如:希望每个练习增加10～30秒，则输入 10,30\n\n\n"
+            )
+            duration = _parse_range(ask("请严格按照以上格式输入: "), 1, 86400)
+            if duration is None:
+                out("格式异常")
+                return EXIT_CONFIG
 
-        def printer(event) -> None:
-            if isinstance(event, LogEvent):
-                if event.level != LOG_DEBUG:
-                    out(event.message)
-            elif isinstance(event, ChapterEvent):
-                if event.status == "running":
-                    out("章节 : %s" % event.name)
-                    if event.detail:
-                        out(event.detail)
-                elif event.status == "failed":
-                    out("[失败] %s %s" % (event.name, event.detail))
+            def printer(event) -> None:
+                if isinstance(event, LogEvent):
+                    if event.level != LOG_DEBUG:
+                        out(event.message)
+                elif isinstance(event, ChapterEvent):
+                    if event.status == "running":
+                        out("章节 : %s" % event.name)
+                        if event.detail:
+                            out(event.detail)
+                    elif event.status == "failed":
+                        out("[失败] %s %s" % (event.name, event.detail))
 
-        config = TaskConfig(
-            username=username,
-            password=password,
-            mode=TaskMode.TIME,
-            course_id=course.id,
-            course_name=course.name,
-            unit_index=unit_index,
-            duration=duration,
-        )
-        summary = asyncio.run(
-            run_duration(http, meta, config, printer, concurrency=0, sleep=sleep)
-        )
-        _print_errors(out, summary)
-        return EXIT_OK
+            config = TaskConfig(
+                username=username,
+                password=password,
+                mode=TaskMode.TIME,
+                course_id=course.id,
+                course_name=course.name,
+                unit_index=unit_index,
+                duration=duration,
+            )
+            expected = duration.maximum + 4 * REQUEST_INTERVAL
+
+            async def _run() -> SummaryEvent:
+                beat = asyncio.ensure_future(_heartbeat(expected, write, sleep))
+                try:
+                    return await run_duration(
+                        http, meta, config, printer, concurrency=0, sleep=sleep
+                    )
+                finally:
+                    await beat
+
+            summary = asyncio.run(_run())
+            if unit_index == 0:
+                _print_errors(out, summary)
+                return EXIT_OK
+
+            out("\n\n")
+            out("本单元结束！错误 : %d个" % summary.failed)
+            for index, name in enumerate(summary.errors, start=1):
+                out("第%d个错误章节 : %s" % (index, name))
+            out("回到选课处！！")
+            out("\n\n")
     except CancelledError:
         out("任务已取消")
         return EXIT_CANCELLED
@@ -187,6 +223,7 @@ def run_accuracy_cli(
         _login(http, username, password, out)
 
         courses = list_courses(http)
+        out("-" * 51)
         out("查询课程成功!!!")
         out("-" * 51)
         out("我的课程: \n")
@@ -200,6 +237,9 @@ def run_accuracy_cli(
             out("课程序号异常")
             return EXIT_CONFIG
 
+        out("-" * 51)
+        out("获取单元中...")
+        out("-" * 51)
         meta = load_meta(http, course.id)
         units = list_units(http, meta)
         out("[NO. 0]  按顺序完成全部单元课程")
@@ -216,17 +256,19 @@ def run_accuracy_cli(
             out("单元序号异常")
             return EXIT_CONFIG
 
+        out("-" * 51)
         out(
             "模式1:每个练习指定正确率，请直接输入指定的正确率\n"
             "如:希望每个练习正确率均为100，则输入 100\n\n"
             "模式2:每个练习随机正确率，请输入正确率上下限并用英文逗号隔开\n"
-            "如:希望每个练习正确率为70～100，则输入 70,100\n\n"
-            "请严格按照以上格式输入每个练习的正确率: "
+            "如:希望每个练习正确率为70～100，则输入 70,100\n"
         )
-        accuracy = _parse_range(ask("> "), 0, 100)
+        accuracy = _parse_range(ask("请严格按照以上格式输入每个练习的正确率: "), 0, 100)
         if accuracy is None:
             out("格式异常")
             return EXIT_CONFIG
+
+        out("-" * 51)
 
         def printer(event) -> None:
             if isinstance(event, LogEvent):
@@ -254,11 +296,28 @@ def run_accuracy_cli(
             accuracy=accuracy,
         )
         summary = run_accuracy(http, config, printer)
-        out("全部完成!!")
-        out("成功 %d · 失败 %d" % (summary.succeeded, summary.failed))
-        out("总计:")
-        out("方式1: %d 成功, %d 失败" % (summary.way1_succeeded, summary.way1_failed))
-        out("方式2: %d 成功, %d 失败" % (summary.way2_succeeded, summary.way2_failed))
+        out("-" * 51)
+        out(
+            "\n"
+            "    ***************************************************\n"
+            "    全部完成!!\n"
+            "\n"
+            "    总计:\n"
+            "    方式1: %d 成功, %d 失败\n"
+            "    方式2: %d 成功, %d 失败\n"
+            "\n"
+            "    https://github.com/Avenshy/WELearnToSleep\n"
+            "    本软件遵守GPLv3协议，且免费、开源，禁止售卖!\n"
+            "    本软件遵守GPLv3协议，且免费、开源，禁止售卖!\n"
+            "    本软件遵守GPLv3协议，且免费、开源，禁止售卖!\n"
+            "    **********  Created By Avenshy & SSmJaE  **********"
+            % (
+                summary.way1_succeeded,
+                summary.way1_failed,
+                summary.way2_succeeded,
+                summary.way2_failed,
+            )
+        )
         return EXIT_OK
     except CancelledError:
         out("任务已取消")
