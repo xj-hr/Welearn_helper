@@ -17,7 +17,6 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import json
-import os
 import queue
 import random
 import sys
@@ -72,6 +71,22 @@ class _TimeoutSession:
         return self._session.post(url, **kwargs)
 
 
+class _StoppableSession(_TimeoutSession):
+    """在每次请求前检查停止标记，供无协作检查点的正确率流程使用。"""
+
+    def _check(self) -> None:
+        if CONTROL.stop:
+            raise _TaskStopped()
+
+    def get(self, url, **kwargs):
+        self._check()
+        return super().get(url, **kwargs)
+
+    def post(self, url, **kwargs):
+        self._check()
+        return super().post(url, **kwargs)
+
+
 class _Control:
     def __init__(self) -> None:
         self.active = False
@@ -87,6 +102,10 @@ CONTROL = _Control()
 
 class _TaskFinished(Exception):
     """代答脚本 ask 时用于跳出脚本自身的二次选课循环。"""
+
+
+class _TaskStopped(Exception):
+    """正确率流程在请求边界检测到停止请求。"""
 
 
 def _emit(kind: str, **fields) -> None:
@@ -533,8 +552,9 @@ def _run_accuracy(config: dict) -> int:
 
     parser = AccuracyParser()
     stream = _ScriptStream("正确率", parser)
-    welearn_accuracy.session = _session_guard
-    welearn_accuracy.login = lambda user, password: _session_guard  # 复用已登录会话
+    stopper = _StoppableSession(_session_guard)
+    welearn_accuracy.session = stopper
+    welearn_accuracy.login = lambda user, password: stopper  # 复用已登录会话
     welearn_accuracy.ask = _AccuracyAnswers(config, index)
 
     _emit("state", state="running")
@@ -544,6 +564,14 @@ def _run_accuracy(config: dict) -> int:
             welearn_accuracy.welearn_accuracy_run()
     except _TaskFinished:
         pass
+    except _TaskStopped:
+        _emit_summary(
+            parser.succeeded, parser.failed, parser.errors,
+            parser.way1_succeeded, parser.way1_failed,
+            parser.way2_succeeded, parser.way2_failed,
+        )
+        _emit("state", state="cancelled")
+        return EXIT_CANCELLED
     except SystemExit:
         _emit(
             "error",
@@ -559,6 +587,14 @@ def _run_accuracy(config: dict) -> int:
         _emit("state", state="failed")
         return EXIT_PLATFORM
     except Exception as exc:
+        if CONTROL.stop:
+            _emit_summary(
+                parser.succeeded, parser.failed, parser.errors,
+                parser.way1_succeeded, parser.way1_failed,
+                parser.way2_succeeded, parser.way2_failed,
+            )
+            _emit("state", state="cancelled")
+            return EXIT_CANCELLED
         _emit("error", code="PLATFORM_CHANGED", message=f"脚本异常：{exc}", retryable=False)
         traceback.print_exc()
         _emit_summary(
@@ -637,12 +673,6 @@ def _handle_control(name: str) -> None:
         CONTROL.pause = False
         _emit("state", state="stopping")
         _log("收到停止请求", "任务", "warning")
-        if CONTROL.mode == "accuracy":
-            # 正确率流程没有协作式检查点，直接结束进程
-            _emit("state", state="cancelled")
-            with _OUT_LOCK:
-                _STDOUT.flush()
-            os._exit(EXIT_CANCELLED)
 
 
 def _read_stdin() -> None:
