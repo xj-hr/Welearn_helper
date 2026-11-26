@@ -8,11 +8,11 @@
 |---|---|
 | 现有主体 | `main.py`（CLI 菜单）、`welearn_accuracy.py`、`welearn_time.py`，约 680 行 |
 | 运行时 | Dockerfile 指定 Python 3.9；本机 WSL 为 3.12.3；Windows 的 `python` 是 msys64 3.14.6 且无 pip |
-| 现有依赖 | `requests`、`bs4`、`tls_client`、`asyncio`，见 `requirement.txt` |
+| 现有依赖 | `requests`、`bs4`、`tls_client`、`typing_extensions`、`asyncio`，见 `requirement.txt` |
 | GUI 依赖 | PySide6 仅用于 `ui/`，安装见 `requirements-ui.txt`（含核心依赖）；未写入 `requirement.txt` |
 | 配置 | 无配置文件，全部运行时 `input()` |
 | 日志 | 仅 `print`，无级别、无时间戳、不落盘 |
-| 打包 | PyInstaller 产物 `main.exe`、`dist/main.exe` |
+| 打包 | PyInstaller 产物 `main.exe`、`dist/main.exe`，由 `tools/build_exe.ps1` 重建；Docker 镜像由 `tools/build_docker.sh` 构建 |
 
 不存在以下内容，不得在方案或代码中假定其存在：配置文件、数据库、测试套件、CI、多账号体系、任务队列、脚本级暂停能力。
 
@@ -55,6 +55,8 @@
 | 安装 GUI 依赖 | `python3 -m pip install -r requirements-ui.txt` |
 | 真实接口冒烟（只读） | `WELEARN_REAL_SMOKE=1 WELEARN_REAL_USERNAME=... WELEARN_REAL_PASSWORD=... python3 -m unittest tests.test_real_smoke -v` |
 | 启动 CLI | `python main.py`（当前 Windows 解释器未装脚本依赖，未验证） |
+| 重建 Windows exe | `powershell -ExecutionPolicy Bypass -File tools/build_exe.ps1`（临时 venv 安装 `requirement.txt` 与 PyInstaller，产物自检后覆盖 `main.exe` 与 `dist/main.exe`） |
+| 构建 Docker 镜像 | `bash tools/build_docker.sh [tag]`（需 docker CLI；本机 WSL 未启用集成，改用 Windows `docker.exe build -t welearn-helper:<日期> .`） |
 
 验证脚本写到系统临时目录，不留在仓库内。
 
@@ -76,7 +78,7 @@
 
 ## 5. UI 专项约束
 
-- 阶段边界：阶段 2 已完成（W1–W6），D0–D17 全部确认修复。限制状态：L1、L3、L4、L6–L10、L13、L14、L16–L18、L21 已解决；L11、L15、L19、L20 已缓解；L2、L12 已接受；L5、L22、L23 待优化（打包环境与 push 阻塞）。CLI 与 GUI 均使用 `core`；`welearn_*.py` 为薄壳，旧实现归档 `legacy/`；当前 174 个测试通过（1 个真实冒烟默认跳过，WSL Python 3.12.3）。真实登录已恢复，CLI 输出逐行对齐已完成（D5），章节选择、正确率暂停与 GUI 任务队列已落地。
+- 阶段边界：阶段 2 已完成（W1–W6），D0–D17 全部确认修复。限制状态：L1、L3、L4、L5、L6–L10、L13、L14、L16–L18、L21、L22 已解决；L11、L15、L19、L20 已缓解；L2、L12 已接受；L23 待优化（push 未获批准）。CLI 与 GUI 均使用 `core`；`welearn_*.py` 为薄壳，旧实现归档 `legacy/`；当前 174 个测试通过（1 个真实冒烟默认跳过，WSL Python 3.12.3）。真实登录已恢复，CLI 输出逐行对齐已完成（D5），章节选择、正确率暂停与 GUI 任务队列已落地。
 - 技术栈：PySide6 原生控件 + QSS；不引入 qfluentwidgets 等组件库。
 - 解耦：`ui/` 不得 import `welearn_time` 或 `welearn_accuracy`；跨层通信只通过 `contract.py` 定义的契约。
 - 状态机：按钮显隐与表单可编辑性只由 `TaskState` 推导，禁止页面各自判断。

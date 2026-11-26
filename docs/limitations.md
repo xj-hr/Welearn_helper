@@ -44,7 +44,7 @@
 | L2 | 中 | 运行时锁定 Python 3.9，无法使用 3.10+ 语法与较新依赖 | `Dockerfile:1`；`AGENTS.md` 第 2 节 core 语法约束 | 评估升级运行时并同步语法检查与 Docker 镜像 | 已接受（有意约束，复审条件：基础镜像升级） |
 | L3 | 中 | 无配置文件、无多账号、无任务队列；每次运行需手工输入 | `core/settings.py`；`ui/app/pages/config_page.py` 队列与历史账号；`ui/app/main_window.py` `_start_queue`；`tests/test_settings.py`、`tests/test_ui_config_page.py`、`tests/test_ui_main_window.py` | 增加本地配置与账号隔离（需先定凭据存储方案） | 已解决（2026-11-26：GUI 支持非敏感配置记忆、历史账号用户名、顺序任务队列；密码不落盘，CLI 保持旧交互） |
 | L4 | 中 | GUI 依赖未纳入 `requirement.txt`，新环境装完依赖仍无法启动 GUI | `requirements-ui.txt`（含 `requirement.txt` 与 PySide6 6.12.0） | 拆分 `requirements-ui.txt` 或使用 extras | 已解决（2026-11-26：新增 `requirements-ui.txt`，README 与 AGENTS 同步） |
-| L5 | 中 | 启动脚本依赖未验证的 Windows Python；`dist/main.exe` 为 2026-09-25 构建，不含 D0–D17 修复 | `一键启动.bat:1-2`；`dist/main.exe` 时间戳 2026-09-25 01:08；2026-11-26 检查：WSL 无 PyInstaller，Windows `python` 为 msys64 3.14.6 且无 pip，无法交叉构建 Windows exe | 重新打包并在 Windows 干净环境验证 | 待优化（2026-11-26 记录阻塞：缺少 Windows 打包环境，未产出新二进制） |
+| L5 | 中 | 启动脚本依赖未验证的 Windows Python；`dist/main.exe` 为 2026-09-25 构建，不含 D0–D17 修复 | `tools/build_exe.ps1`；`dist/main.exe` 重建于 2026-11-26 18:50；`main.exe` 与 `dist/main.exe` 同源 | 重新打包并在 Windows 干净环境验证 | 已解决（2026-11-26：Windows Python 3.9 + PyInstaller 6.22.3 重建 `main.exe`/`dist/main.exe`，13,554,797 字节，SHA256 `47FD88E378BEE3DB5FA045D0CE3F8112804E6749A7738E63F3D41EB90A897872`；产物输入 `0` 自检退出码 0；构建固化为 `tools/build_exe.ps1`；未在另一台干净 Windows 机器复验） |
 
 ## 2. 任务语义
 
@@ -81,7 +81,7 @@
 | 编号 | 优先级 | 限制与影响 | 依据 | 优化方向 | 状态 |
 |---|---|---|---|---|---|
 | L21 | 中 | 无日志落盘，仅 `print`/stdout；异常只能靠终端回看 | `core/logging.py`（GUI/CLI 文件日志，用户名脱敏）；`tests/test_logging.py` | 增加可选文件日志（凭据脱敏） | 已解决（2026-11-26：GUI 与 CLI 可写当日日志，密码不入日志，用户名脱敏） |
-| L22 | 中 | Docker 镜像与 PyInstaller 产物未随修复重建 | `dist/main.exe` 时间戳 2026-09-25 01:08；2026-11-26 检查：Docker 守护进程未启动（`docker.exe` 连接 npipe 失败），WSL 无 PyInstaller | 固化构建脚本与产物版本校验 | 待优化（2026-11-26 记录阻塞：缺少可用构建环境，未重建镜像/二进制） |
+| L22 | 中 | Docker 镜像与 PyInstaller 产物未随修复重建 | `tools/build_docker.sh`；`Dockerfile`；镜像 `welearn-helper:20261126`、`welearn-helper:latest`（id `9207ebe460d5`） | 固化构建脚本与产物版本校验 | 已解决（2026-11-26：镜像构建成功，容器内 `import core.cli` 通过、`main.py` 菜单可启动；构建中发现 `requirement.txt` 缺 `typing_extensions` 致 `tls_client` 导入失败，已补齐；构建固化为 `tools/build_docker.sh`；WSL 未启用 docker 集成，本次经 Windows `docker.exe` 构建） |
 | L23 | 低 | 本地领先 `origin/main` 31 个提交未 push（本次改动提交后继续增加）；README 快照手工维护 | `git rev-list --count origin/main..HEAD` → `31`；README「维护约定」 | 按需 push；评估快照自动生成 | 待优化（2026-11-26 用户选择暂不 push） |
 
 ## 汇总
@@ -99,7 +99,7 @@
 
 | 状态 | 数量 | 条目 |
 |---|---|---|
-| 已解决 | 14 | L1、L3、L4、L6、L7、L8、L9、L10、L13、L14、L16、L17、L18、L21 |
+| 已解决 | 16 | L1、L3、L4、L5、L6、L7、L8、L9、L10、L13、L14、L16、L17、L18、L21、L22 |
 | 已缓解 | 4 | L11、L15、L19、L20 |
 | 已接受 | 2 | L2、L12 |
-| 待优化 | 3 | L5、L22、L23 |
+| 待优化 | 1 | L23 |

@@ -44,6 +44,7 @@
 | D15 | P3 | `requirement.txt` 含无用依赖：`asyncio`/`typing`（标准库）、`bs4`（无引用） | `requirement.txt:1-5` | 已确认修复 |
 | D16 | P3 | 测试缺口：`tests/` 无 `ui_sidecar` 协议用例，CLI 输出无黄金文件对比 | `tests/test_ui_sidecar.py`、`tests/test_cli_golden.py`、`tests/golden/` | 已确认修复 |
 | D17 | P3 | 正确率章节行格式与旧版不同：`detail` 不含正确率数值，旧版为 `正确率:100%  方式1:成功!!!  方式2:成功!!!` | `core/tasks/accuracy.py:114-123`；`core/cli.py:285-287`；`legacy/welearn_accuracy.py:214-240` | 已确认修复 |
+| D18 | P2 | `requirement.txt` 缺 `typing_extensions`；`tls_client 1.0.1` 顶层导入即失败，干净安装与 Docker 镜像不可用 | `requirement.txt`；`tls_client/settings.py:1`；2026-11-26 容器复现 | 已确认修复 |
 
 ## 已修复确认记录
 
@@ -440,3 +441,22 @@ UI_COMPILE_OK
 ```
 
 结论：D11、D13 已确认修复。
+
+### D18 依赖清单缺 typing_extensions
+
+| 项 | 内容 |
+|---|---|
+| 根因 | `tls_client 1.0.1` 的 `settings.py` 顶层 `from typing_extensions import Literal, TypeAlias`，但其 wheel 元数据未声明该依赖；`requirement.txt` 仅列 `tls_client`，干净环境与 Docker 镜像导入 `core.http` 即失败 |
+| 修复 | `requirement.txt` 追加 `typing_extensions`，与 PyInstaller 打包共用同一依赖清单 |
+| 复现 | 修复前容器内 `python -c "import core.cli"` → `ModuleNotFoundError: No module named 'typing_extensions'`（`/usr/local/lib/python3.9/site-packages/tls_client/settings.py:1`） |
+| 验证 | 重建镜像后容器内 `import core.cli, core.platform` 输出 `core-ok`；`main.py` 菜单正常输出 |
+| 限制 | 仅验证 Python 3.9 + `tls_client 1.0.1` 组合 |
+
+确认证据（2026-11-26）：
+
+```text
+$ docker run --rm welearn-helper:latest python -c "import core.cli, core.platform; print('core-ok')"
+core-ok
+```
+
+结论：D18 已确认修复。
