@@ -1,0 +1,250 @@
+import json
+import random
+import unittest
+
+from core.config import RangeParam, TaskConfig, TaskMode
+from core.errors import CancelledError, ConfigError, PlatformChangedError
+from core.events import (
+    LIFECYCLE_CANCELLED,
+    LIFECYCLE_COMPLETED,
+    ChapterEvent,
+    LifecycleEvent,
+    ProgressEvent,
+    SummaryEvent,
+)
+from core.http import HttpClient
+from core.tasks.accuracy import AJAX_URL, run_accuracy
+
+from tests.fakes import EventCollector, FakeResponse, RecordingHttp
+
+META_TEXT = 'var x = {"uid":1001,"classid":"2002"};'
+
+
+def chapter(scoid, location, visible="true", complete="未完成"):
+    return {
+        "id": scoid,
+        "location": location,
+        "learntime": "00:00:00",
+        "isvisible": visible,
+        "iscomplete": complete,
+    }
+
+
+def make_config(unit_index=1, accuracy=None):
+    return TaskConfig(
+        username="u",
+        password="p",
+        mode=TaskMode.ACCURACY,
+        course_id="295",
+        unit_index=unit_index,
+        accuracy=accuracy or RangeParam(mode="fixed", fixed=100),
+    )
+
+
+def base_responses(chapters, units=1, courses=None):
+    return [
+        FakeResponse(payload={"clist": courses or [{"cid": 295, "name": "课程", "per": 25}]}),
+        FakeResponse(),
+        FakeResponse(text=META_TEXT),
+        FakeResponse(
+            payload={
+                "info": [
+                    {"unitname": "Unit %02d" % (index + 1), "name": "Unit %d" % (index + 1), "visible": "true"}
+                    for index in range(units)
+                ]
+            }
+        ),
+        FakeResponse(text="", payload={"info": chapters}),
+    ]
+
+
+def post_actions(http):
+    return [
+        call["data"]["action"]
+        for call in http.raw.calls
+        if call.get("method") == "POST"
+    ]
+
+
+class AccuracyRunTest(unittest.TestCase):
+    def setUp(self):
+        self.events = EventCollector()
+
+    def test_mixed_chapters(self):
+        responses = base_responses(
+            [
+                chapter("9001", "Unit 1 › A"),
+                chapter("9002", "Unit 1 › B", complete="已完成"),
+                chapter("9003", "Unit 1 › C", visible="false"),
+            ]
+        )
+        responses.extend(
+            [
+                FakeResponse(text=""),
+                FakeResponse(text='{"ret":0}'),
+                FakeResponse(text='{"ret":0}'),
+            ]
+        )
+        http = HttpClient(RecordingHttp(responses))
+        summary = run_accuracy(http, make_config(), self.events)
+
+        self.assertEqual(summary.succeeded, 1)
+        self.assertEqual(summary.failed, 0)
+        self.assertEqual(
+            post_actions(http),
+            ["startsco160928", "setscoinfo", "savescoinfo160928"],
+        )
+
+        chapter_events = [event for event in self.events.events if isinstance(event, ChapterEvent)]
+        self.assertEqual(
+            [event.status for event in chapter_events],
+            ["running", "success", "success", "skipped"],
+        )
+        progress = [event for event in self.events.events if isinstance(event, ProgressEvent)]
+        self.assertEqual(progress[-1].done, 3)
+        self.assertEqual(progress[-1].total, 0)
+        self.assertEqual(
+            [event.kind for event in self.events.events if isinstance(event, LifecycleEvent)][-1],
+            LIFECYCLE_COMPLETED,
+        )
+
+    def test_submission_payload(self):
+        responses = base_responses([chapter("9001", "A")])
+        responses.extend(
+            [
+                FakeResponse(text=""),
+                FakeResponse(text='{"ret":0}'),
+                FakeResponse(text='{"ret":0}'),
+            ]
+        )
+        http = HttpClient(RecordingHttp(responses))
+        run_accuracy(http, make_config(), self.events)
+
+        calls = [call for call in http.raw.calls if call.get("method") == "POST"]
+        self.assertEqual(calls[1]["data"]["data"], _expected_body("100"))
+        self.assertEqual(calls[1]["data"]["isend"], "False")
+        self.assertEqual(calls[2]["data"]["progress"], "100")
+        self.assertEqual(calls[2]["data"]["crate"], "100")
+        self.assertEqual(calls[2]["data"]["cstatus"], "completed")
+        self.assertEqual(calls[2]["data"]["trycount"], "0")
+        self.assertIn("classid=2002", calls[0]["headers"]["Referer"])
+        self.assertIn("sco=9001", calls[0]["headers"]["Referer"])
+
+    def test_random_accuracy_in_range(self):
+        responses = base_responses([chapter("9001", "A")])
+        responses.extend(
+            [
+                FakeResponse(text=""),
+                FakeResponse(text='{"ret":0}'),
+                FakeResponse(text='{"ret":0}'),
+            ]
+        )
+        http = HttpClient(RecordingHttp(responses))
+        config = make_config(
+            accuracy=RangeParam(mode="random", fixed=100, minimum=95, maximum=100)
+        )
+        run_accuracy(http, config, self.events, rng=random.Random(3))
+
+        crate = json.loads(
+            http.raw.calls[6]["data"]["data"].split("[INTERACTIONINFO]")[0]
+        )["cmi"]["score"]["scaled"]
+        self.assertGreaterEqual(int(crate), 95)
+        self.assertLessEqual(int(crate), 100)
+
+    def test_way1_failure_marks_failed(self):
+        responses = base_responses([chapter("9001", "A")])
+        responses.extend(
+            [
+                FakeResponse(text=""),
+                FakeResponse(text='{"ret":1}'),
+                FakeResponse(text='{"ret":0}'),
+            ]
+        )
+        http = HttpClient(RecordingHttp(responses))
+        summary = run_accuracy(http, make_config(), self.events)
+
+        self.assertEqual(summary.succeeded, 0)
+        self.assertEqual(summary.failed, 1)
+        self.assertEqual(summary.errors, ["A"])
+        chapter_events = [event for event in self.events.events if isinstance(event, ChapterEvent)]
+        self.assertEqual(chapter_events[-1].status, "failed")
+        self.assertIn("方式1:失败", chapter_events[-1].detail)
+        self.assertIn("方式2:成功", chapter_events[-1].detail)
+
+    def test_already_complete_and_invisible_do_not_submit(self):
+        responses = base_responses(
+            [
+                chapter("9001", "A", complete="已完成"),
+                chapter("9002", "B", visible="false"),
+            ]
+        )
+        http = HttpClient(RecordingHttp(responses))
+        summary = run_accuracy(http, make_config(), self.events)
+
+        self.assertEqual(summary, SummaryEvent())
+        self.assertEqual(post_actions(http), [])
+
+    def test_unit_platform_error_is_skipped(self):
+        responses = base_responses([])
+        responses[-1] = FakeResponse(text="出错了")
+        http = HttpClient(RecordingHttp(responses))
+        summary = run_accuracy(http, make_config(), self.events)
+
+        self.assertEqual(summary, SummaryEvent())
+        self.assertEqual(
+            [event.kind for event in self.events.events if isinstance(event, LifecycleEvent)][-1],
+            LIFECYCLE_COMPLETED,
+        )
+
+    def test_empty_course_list(self):
+        http = HttpClient(RecordingHttp([FakeResponse(payload={"clist": []})]))
+        with self.assertRaises(PlatformChangedError):
+            run_accuracy(http, make_config(), self.events)
+
+    def test_course_not_found(self):
+        http = HttpClient(
+            RecordingHttp(
+                [FakeResponse(payload={"clist": [{"cid": 999, "name": "X", "per": 1}]})]
+            )
+        )
+        with self.assertRaises(ConfigError):
+            run_accuracy(http, make_config(), self.events)
+
+    def test_unit_index_out_of_range(self):
+        http = HttpClient(RecordingHttp(base_responses([])))
+        with self.assertRaises(ConfigError):
+            run_accuracy(http, make_config(unit_index=2), self.events)
+
+    def test_cancel_before_first_chapter(self):
+        from core.cancel import CancelToken
+
+        cancel = CancelToken()
+        cancel.cancel()
+        http = HttpClient(RecordingHttp(base_responses([chapter("9001", "A")])))
+        with self.assertRaises(CancelledError):
+            run_accuracy(http, make_config(), self.events, cancel)
+
+        self.assertIn(
+            LIFECYCLE_CANCELLED,
+            [event.kind for event in self.events.events if isinstance(event, LifecycleEvent)],
+        )
+        summaries = [
+            event for event in self.events.events if isinstance(event, SummaryEvent)
+        ]
+        self.assertTrue(summaries)
+
+
+def _expected_body(crate):
+    return (
+        '{"cmi":{"completion_status":"completed","interactions":[],"launch_data":"",'
+        '"progress_measure":"1","score":{"scaled":"' + crate + '","raw":"100"},'
+        '"session_time":"0","success_status":"unknown","total_time":"0","mode":"normal"},'
+        '"adl":{"data":[]},"cci":{"data":[],"service":{"dictionary":{"headword":"",'
+        '"short_cuts":""},"new_words":[],"notes":[],"writing_marking":[],"record":'
+        '{"files":[]},"play":{"offline_media_id":"9999"}},"retry_count":"0",'
+        '"submit_time":""}}[INTERACTIONINFO]'
+    )
+
+
+if __name__ == "__main__":
+    unittest.main()
