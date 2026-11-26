@@ -14,13 +14,13 @@ WeLearn 平台（上海外语教育出版社）课程辅助工具，提供 CLI �
 
 | 项 | 值 |
 |---|---|
-| 更新日期 | 2026-11-26 |
+| 更新日期 | 2026-11-27 |
 | 分支 | `main` |
-| 最新提交 | `0e1eb85 test: 无 PySide6 环境跳过主窗口用例而非导入失败（L20）`（本次 `docs:` 提交为其后续） |
-| 最新代码提交 | `0e1eb85 test: 无 PySide6 环境跳过主窗口用例而非导入失败（L20）` |
+| 最新提交 | `3e73f2f feat: 新增 GUI 快捷启动 exe 与构建脚本`（本次 `docs:` 提交为其后续） |
+| 最新代码提交 | `3e73f2f feat: 新增 GUI 快捷启动 exe 与构建脚本` |
 | 同步状态 | 已推送至 `fork/main`（`xj-hr/Welearn_helper`）；`origin/main` 因账号 `xj-hr` 无写权限（403）未同步 |
 | 工作区 | 干净 |
-| 测试 | 174 个通过（1 个真实冒烟默认跳过，WSL Python 3.12.3）；Python 3.9 容器 174 个通过（50 个 UI 用例跳过）；CI run `45813138898` 成功 |
+| 测试 | 174 个通过（1 个真实冒烟默认跳过，WSL Python 3.12.3）；Python 3.9 容器 174 个通过（50 个 UI 用例跳过）；CI run `45813138898` 成功；GUI exe 无头与真实窗口启动验证通过 |
 | 阶段 | 阶段 2 W1–W6 完成；D0–D19 全部确认修复；23 条限制无待优化项（已解决 18、已缓解 3、已接受 2） |
 | 当前阻塞 | 无；`origin` 写权限缺失，已改用 fork 远端 |
 | 下一步 | 如需合入上游，在 fork 发起 PR 或申请 `origin` 写权限 |
@@ -35,7 +35,7 @@ WeLearn 平台（上海外语教育出版社）课程辅助工具，提供 CLI �
 | Windows 解释器 | `python` 为 msys64 3.14.6，无 pip，未验证可运行 |
 | 脚本依赖 | `requirement.txt`：`tls_client`、`typing_extensions` |
 | GUI 依赖 | PySide6 6.12.0，仅用于 `ui/`；安装见 `requirements-ui.txt`（含 `requirement.txt`） |
-| 打包 | `一键启动.bat`；`main.exe` 与 `dist/main.exe` 为 2026-11-26 重建的 PyInstaller 产物；Docker 镜像 `welearn-helper:20261126`/`:latest` |
+| 打包 | 一键启动 `WelearnHelper-GUI.exe`（GUI，双击即用，无需本机 Python）；`一键启动.bat`；`main.exe` 与 `dist/main.exe` 为 2026-11-26 重建的 CLI 产物；Docker 镜像 `welearn-helper:20261126`/`:latest` |
 
 ### 命令（优先 WSL）
 
@@ -47,6 +47,8 @@ WeLearn 平台（上海外语教育出版社）课程辅助工具，提供 CLI �
 | UI 编译检查 | `python3 -m compileall -q ui ui_sidecar.py` |
 | 启动 CLI | `python main.py` 或双击 `一键启动.bat` |
 | 启动 GUI（WSLg） | `DISPLAY=:0 python3 ui/main.py` |
+| 启动 GUI（双击） | 运行根目录 `WelearnHelper-GUI.exe`，无需 Python 环境；首次启动需解压单文件包，会略慢 |
+| 重建 GUI exe | `powershell -ExecutionPolicy Bypass -File tools/build_gui_exe.ps1`（临时 venv 安装 `requirements-ui.txt` 与 PyInstaller；需支持 PySide6 6.12.0 的 Python） |
 | 重建 Windows exe | `powershell -ExecutionPolicy Bypass -File tools/build_exe.ps1` |
 | 构建 Docker 镜像 | `bash tools/build_docker.sh [tag]`；本机 WSL 未启用 docker 集成，改用 Windows `docker.exe build -t welearn-helper:<日期> .` |
 | 无图形验证 | `QT_QPA_PLATFORM=offscreen python3 <测试脚本>` |
@@ -64,6 +66,7 @@ WeLearn 平台（上海外语教育出版社）课程辅助工具，提供 CLI �
 | `ui/app/core/` | `contract.py` 契约、`core_runner.py` 进程内执行器、`sidecar_client.py` 回退、`output_parser.py` 输出解析 |
 | `ui/app/pages/` | 配置、监控、日志、设置页 |
 | `tests/` | core 与 UI 单元测试（unittest + 录制式假 Session + offscreen Qt） |
+| `tools/` | 构建脚本：CLI exe、GUI exe、Docker 镜像 |
 | `docs/` | 架构基线与缺陷追踪 |
 | `AGENTS.md` | agent 工作规则（修改代码前必读） |
 
@@ -99,6 +102,7 @@ WeLearn 平台（上海外语教育出版社）课程辅助工具，提供 CLI �
 
 | 日期 | 内容 |
 |---|---|
+| 2026-11-27 | 新增 GUI 快捷启动：`tools/build_gui_exe.ps1` 用 Python 3.12 + PySide6 6.12.0 + PyInstaller 构建单文件 `WelearnHelper-GUI.exe`（56,971,373 字节，SHA256 `6EAEA2BE…C3174C`），无头与真实窗口启动均验证通过；GUI 打包需 3.10+（PySide6 6.12.0 无 3.9 wheel） |
 | 2026-11-26 | L23 推送完成：`origin` 因账号 `xj-hr` 无写权限返回 403，经确认改用 `fork` 远端并推送成功；CI 首次运行暴露 `setup-python@v5` 失败与无 PySide6 环境 `TaskMode` 导入错误（D19），改用 `python:3.9` 容器并修复测试，run `45813138898` 成功；L20 同步标记已解决 |
 | 2026-11-26 | 打包限制收尾：L5 用 Windows Python 3.9 + PyInstaller 6.22.3 重建 `main.exe`/`dist/main.exe`（自检退出码 0）；L22 重建 Docker 镜像 `welearn-helper:20261126`/`:latest` 并验证容器内可启动，补齐 `requirement.txt` 缺失的 `typing_extensions`；新增 `tools/build_exe.ps1`、`tools/build_docker.sh` |
 | 2026-11-26 | 剩余限制优化：L3 本地配置、历史账号与 GUI 顺序任务队列；L4 `requirements-ui.txt`；L8 输入 q 退出；L9 正确率暂停；L10 真实课程 id；L15 验证码停止与正确率节流；L16 心跳下界；L17 关闭 10 秒兜底；L18 只读真实冒烟测试（实跑通过）；L19 场景用例；L20 CI 工作流；L21 文件日志与脱敏；L5/L22/L23 记录环境或 push 阻塞。174 项测试通过 |
