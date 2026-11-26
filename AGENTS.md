@@ -10,7 +10,7 @@
 | 运行时 | Dockerfile 指定 Python 3.9；本机 WSL 为 3.12.3；Windows 的 `python` 是 msys64 3.14.6 且无 pip |
 | 现有依赖 | `requests`、`bs4`、`tls_client`、`typing_extensions`、`asyncio`，见 `requirement.txt` |
 | GUI 依赖 | PySide6 仅用于 `ui/`，安装见 `requirements-ui.txt`（含核心依赖）；未写入 `requirement.txt` |
-| 配置 | 无配置文件，全部运行时 `input()` |
+| 配置 | 本地非敏感配置 `%APPDATA%\WelearnHelper\settings.json`；按任务类型的执行记录 `history.json`；密码不落盘 |
 | 日志 | 仅 `print`，无级别、无时间戳、不落盘 |
 | 打包 | PyInstaller 产物 `main.exe`、`dist/main.exe`，由 `tools/build_exe.ps1` 重建；GUI 快捷启动 `WelearnHelper-GUI.exe` 由 `tools/build_gui_exe.ps1` 重建；Docker 镜像由 `tools/build_docker.sh` 构建 |
 
@@ -24,7 +24,7 @@
 | `welearn_*.py` | core 薄壳：保留旧函数名，调用 `core/cli.py` | 仅允许入口适配改动 |
 | `legacy/` | 旧脚本实现归档，仅供 `ui_sidecar.py` 回退使用 | 禁止新增功能；改动需同步文档 |
 | `ui_sidecar.py` | GUI 与脚本之间的适配进程 | 可改；stdout 只能输出 JSON Lines |
-| `core/` | 阶段 2 核心：配置、认证、课程、平台常量（`platform.py`）、任务与事件 | 禁止依赖 Qt；请求参数与顺序必须与原脚本一致；禁止 3.10+ 语法；平台域名与字段键只允许写在 `platform.py` |
+| `core/` | 阶段 2 核心：配置、认证、课程、平台常量（`platform.py`）、执行记录（`history.py`）、任务与事件 | 禁止依赖 Qt；请求参数与顺序必须与原脚本一致；禁止 3.10+ 语法；平台域名与字段键只允许写在 `platform.py` |
 | `tests/` | core 与 UI 单元测试（unittest + 录制式假 Session + offscreen Qt） | 禁止发起真实网络请求；无 PySide6 时 UI 用例自动跳过 |
 | `ui/main.py` | 桌面界面入口 | 可改 |
 | `ui/app/core/contract.py` | 配置与事件契约，对齐 sidecar 协议 | 字段变更需同步架构文档第 7 节 |
@@ -79,7 +79,7 @@
 
 ## 5. UI 专项约束
 
-- 阶段边界：阶段 2 已完成（W1–W6），D0–D20 全部确认修复。限制状态：L1、L3、L4、L5、L6–L10、L13、L14、L16–L18、L20–L23 已解决；L11、L15、L19 已缓解；L2、L12 已接受；无待优化项。当前推送远端为 `fork`（`xj-hr/Welearn_helper`），`origin` 因账号无写权限未同步。GUI 快捷启动 `WelearnHelper-GUI.exe` 已提供（PySide6 6.12.0 + Python 3.12 打包）。CLI 与 GUI 均使用 `core`；`welearn_*.py` 为薄壳，旧实现归档 `legacy/`；当前 174 个测试通过（1 个真实冒烟默认跳过，WSL Python 3.12.3）。真实登录已恢复，CLI 输出逐行对齐已完成（D5），章节选择、正确率暂停与 GUI 任务队列已落地。
+- 阶段边界：阶段 2 已完成（W1–W6），D0–D23 全部确认修复。限制状态：L1、L3、L4、L5、L6–L10、L13、L14、L16–L18、L20–L23 已解决；L11、L15、L19 已缓解；L2、L12 已接受；无待优化项。当前推送远端为 `fork`（`xj-hr/Welearn_helper`），`origin` 因账号无写权限未同步。GUI 快捷启动 `WelearnHelper-GUI.exe` 已提供（PySide6 6.12.0 + Python 3.12 打包）。CLI 与 GUI 均使用 `core`；`welearn_*.py` 为薄壳，旧实现归档 `legacy/`；当前 174 个测试通过（1 个真实冒烟默认跳过，WSL Python 3.12.3）。真实登录已恢复，CLI 输出逐行对齐已完成（D5），章节选择、正确率暂停与 GUI 任务队列已落地。
 - 技术栈：PySide6 原生控件 + QSS；不引入 qfluentwidgets 等组件库。
 - 解耦：`ui/` 不得 import `welearn_time` 或 `welearn_accuracy`；跨层通信只通过 `contract.py` 定义的契约。
 - 状态机：按钮显隐与表单可编辑性只由 `TaskState` 推导，禁止页面各自判断。

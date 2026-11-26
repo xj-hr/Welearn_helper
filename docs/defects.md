@@ -47,6 +47,9 @@
 | D18 | P2 | `requirement.txt` 缺 `typing_extensions`；`tls_client 1.0.1` 顶层导入即失败，干净安装与 Docker 镜像不可用 | `requirement.txt`；`tls_client/settings.py:1`；2026-11-26 容器复现 | 已确认修复 |
 | D19 | P3 | 无 PySide6 环境导入 `tests.test_ui_main_window` 抛 `NameError: TaskMode`，UI 用例应为跳过而非报错，导致 CI 单测失败 | `tests/test_ui_main_window.py:8-16`；CI run `45812746333` | 已确认修复 |
 | D20 | P1 | Windows 深色模式下任务配置页中间内容区整块纯黑，控件文字与卡片悬浮在黑底上 | `ui/app/theme.py` `_apply_palette` 与 `QScrollArea` 规则；`tests/test_ui_theme.py` | 已确认修复 |
+| D21 | P1 | GUI 实测 4 项：模式卡片点击不刷新参数与摘要；章节全选无响应且摘要不更新；页头账号始终「未配置」；切换单元后摘要仍显示全部单元章节 | `ui/app/widgets/mode_card.py`；`ui/app/pages/config_page.py`；`ui/app/core/core_runner.py`；`ui/app/main_window.py`；对应 UI 测试 | 已确认修复 |
+| D22 | P1 | 账号密码正确但刷新课程失败：日志 `PLATFORM_CHANGED: 预登录跳转参数缺失`，界面停留在「课程加载失败，修改账号后重试」 | `core/auth.py` prelogin 分支；`core/platform.py` `LOGIN_CALLBACK_MARKER`；`tests/test_auth.py` | 已确认修复 |
+| D23 | P2 | 章节全部已完成时，默认「跳过已完成章节」使全部条目置灰；点击「全选」无反应，摘要保持「已选 0 / N 章」 | `ui/app/pages/config_page.py` `_set_all_chapters_checked`；`tests/test_ui_config_page.py` | 已确认修复 |
 
 ## 已修复确认记录
 
@@ -499,3 +502,93 @@ OK (skipped=1)
 ```
 
 结论：D20 已确认修复。
+
+### D21 GUI 配置页交互状态不刷新
+
+| 项 | 内容 |
+|---|---|
+| 现象 1 | 点击任务类型卡片主体后，参数面板与任务摘要仍停留在旧模式 |
+| 根因 1 | `ModeCard.mousePressEvent` 仅 `setChecked`；`QButtonGroup.buttonClicked` 只响应用户直接点击单选按钮，卡片 `clicked` 又未接线；同时 `mousePressEvent` 与 `toggled` 重复发信号 |
+| 修复 1 | `ModeCard` 只在选中状态变化时发 `clicked`；配置页连接两张卡片的 `clicked` 到 `_on_mode_changed`，移除重复的 `buttonClicked` 连接 |
+| 现象 2 | 章节「全选/全不选」有时无响应，摘要不更新 |
+| 根因 2 | `CoreRunner.request_chapters` 在 worker 忙碌时直接丢弃请求；切换单元后清单为空但按钮仍可点 |
+| 修复 2 | `CoreRunner` 新增 `_pending_query`：忙碌时保留最后一次查询，在 `_on_done` 续跑，`shutdown` 清空；配置页在章节加载完成前禁用全选/全不选 |
+| 现象 3 | 页头账号始终显示「账号 未配置」 |
+| 根因 3 | 账号徽章只监听 `store.config_changed`，而配置页编辑用户名不会更新 store 配置 |
+| 修复 3 | 配置页新增 `account_changed` 信号，用户名变化即发出；主窗口连接并初始化徽章 |
+| 现象 4 | 选择某个单元并全选后，摘要显示全部单元的章节统计 |
+| 根因 4 | 章节摘要与 `_selected_chapter_ids` 只读列表，不校验列表是否属于当前课程/单元；迟到的全单元结果可能覆盖当前选择 |
+| 修复 4 | 记录 `_chapters_target`，新增 `_chapters_current` 校验；全选、摘要与 `build_config` 均只采用当前目标的清单 |
+| 测试 | 新增 6 项用例：模式卡片切换、章节按钮加载态、陈旧全单元结果、账号信号、页头徽章跟随输入、忙碌查询续跑 |
+| 验证 | `Ran 182 tests ... OK (skipped=1)`；离屏模拟四个场景输出符合预期 |
+| 限制 | 未在真实账号下逐项点击验证；真实任务会写入平台数据，需另行授权 |
+
+确认证据（2026-11-27，WSL offscreen）：
+
+```text
+MODE 学习时长 | 30 秒 · 固定 | stack 1
+MODE2 完成度与正确率 | 100% · 固定 | stack 0
+CHAPTERS Unit 01　U1 | 已选 2 / 2 章 | all_enabled True
+ALLUNITS 全部单元 | 已选 2 / 2 章
+SWITCH Unit 02　U2 | 全部章节 | count 0 | all_enabled False
+UNIT2 Unit 02　U2 | 已选 1 / 1 章
+CHIP 账号 2***2
+
+$ python3 -m unittest discover -s tests -t .
+Ran 182 tests in 9.324s
+OK (skipped=1)
+```
+
+结论：D21 已确认修复。
+
+### D22 登录回调超时后 prelogin 参数缺失
+
+| 项 | 内容 |
+|---|---|
+| 现象 | 账号密码正确，GUI 刷新后课程显示「课程加载失败，修改账号后重试」；日志为 `PLATFORM_CHANGED: 预登录跳转参数缺失` |
+| 根因 | 登录 POST 成功后，跟随跳转链中的 `http://welearn.sflep.com/user/loginredirect.aspx` 临时超时；此时 welearn 已建立登录会话，重试时 `prelogin` 直接跳回该回调地址，不再携带 `code_challenge/state`，代码将其误判为平台结构变化；`PlatformChangedError` 不参与重试，界面停留在失败态 |
+| 修复 | `platform.py` 新增 `LOGIN_CALLBACK_MARKER = "loginredirect.aspx"`；`auth.py` 识别该回调时记录「登录成功（会话已存在）」并返回；若会话实际无效，现有 `HttpClient.reauth` 与 `_with_relogin` 会用新会话重建并重试 |
+| 测试 | 新增 2 项：prelogin 直接返回回调视为已登录；回调超时后重试只 POST 一次并成功 |
+| 验证 | `Ran 184 tests ... OK (skipped=1)`；本地 prelogin 探测仍返回带参数跳转，业务链路未变 |
+| 限制 | 未使用真实账号复验（需凭据）；若平台改用其他回调地址，需同步更新 `LOGIN_CALLBACK_MARKER` |
+
+确认证据（2026-11-27，用户日志与本地测试）：
+
+```text
+2026-11-27 01:22:01 WARNING 登录 网络异常，2.0 秒后重试（1/3）：
+GET http://welearn.sflep.com/user/loginredirect.aspx 失败：context deadline exceeded
+2026-11-27 01:22:03 ERROR 任务 PLATFORM_CHANGED: 预登录跳转参数缺失
+
+$ python3 -m unittest tests.test_auth
+Ran 14 tests ... OK
+
+$ python3 -m unittest discover -s tests -t .
+Ran 184 tests in 7.987s
+OK (skipped=1)
+```
+
+结论：D22 已确认修复。
+
+### D23 已完成章节导致全选无响应
+
+| 项 | 内容 |
+|---|---|
+| 现象 | 所选单元章节全部标记「已完成」且「跳过已完成章节」默认勾选时，章节全部置灰；点击「全选」无任何变化，右侧任务摘要仍为「已选 0 / N 章」 |
+| 根因 | 跳过过滤会禁用已完成章节，全选只作用于可用项；当全部章节都不可用时，全选成为空操作且没有反馈 |
+| 修复 | `_set_all_chapters_checked(True)` 检测到列表非空但无可用项时，先取消「跳过已完成章节」再执行全选；勾选框、章节状态与任务摘要同步刷新 |
+| 行为说明 | 全选会自动关闭跳过过滤；如需仍然跳过已完成章节，可重新勾选该选项 |
+| 测试 | 新增用例：全部章节已完成时点击全选，跳过选项关闭，摘要变为「已选 2 / 2 章」，`build_config` 的 `chapter_ids` 包含全部章节 |
+| 验证 | `Ran 185 tests ... OK (skipped=1)`；`compileall` 通过 |
+| 限制 | 未在真实账号下复验该点击路径 |
+
+确认证据（2026-11-27，WSL）：
+
+```text
+$ python3 -m unittest tests.test_ui_config_page
+Ran 19 tests ... OK
+
+$ python3 -m unittest discover -s tests -t .
+Ran 185 tests in 8.078s
+```
+
+结论：D23 已确认修复。

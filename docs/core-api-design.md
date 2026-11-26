@@ -121,6 +121,8 @@ class ChapterEvent:
     status: str       # running | success | failed | cancelled | skipped
     duration_ms: Optional[int] = None
     detail: str = ""
+    chapter_id: str = ""   # 章节 id，用于按类型记录执行结果
+    executed: bool = True  # False 表示平台已完成/未开放等未实际执行的跳过
 
 @dataclass(frozen=True)
 class SummaryEvent:
@@ -323,9 +325,10 @@ def run_accuracy(
 
 统计口径：方式1（`setscoinfo`）与方式2（`savescoinfo`）均返回 `"ret":0` 才计章节成功；`SummaryEvent` 以 `succeeded/failed` 汇总章节结果，并以 `way1_succeeded/way1_failed/way2_succeeded/way2_failed` 保留分项计数；章节事件 `detail` 记录正确率数值与两种方式结果，格式对齐旧版。
 
-### 3.10 `core/settings.py` 与 `core/logging.py`
+### 3.10 `core/settings.py`、`core/history.py` 与 `core/logging.py`
 
 - `core/settings.py`：读写 `%APPDATA%\WelearnHelper\settings.json`（非 Windows 用 `XDG_CONFIG_HOME`），仅保存用户名列表、上次模式/课程/单元与参数；密码字段不落盘。
+- `core/history.py`：读写同目录 `history.json`，按 `用户名 -> "课程id:单元:任务类型"` 保存本类型已执行章节、勾选、跳过开关与上次成功/失败数；每账号最多 200 条，不保存密码。
 - `core/logging.py`：入口显式调用 `setup_file_logging()` 后写 `logs/YYYYMMDD.log`；`log_line()` 对用户名脱敏，未启用时为空操作。
 
 ---

@@ -42,7 +42,7 @@
 |---|---|---|---|---|---|
 | L1 | 高 | 平台接口硬编码，无适配层；平台改版或更换域名即整体失效 | `core/platform.py`（新增）；`tests/test_platform.py` 校验 core 内除该文件外无硬编码域名 | 抽出 endpoint 与字段映射层 | 已解决（2026-11-26：域名、URL、动作名与响应字段键集中管理；真实登录与课程查询通过） |
 | L2 | 中 | 运行时锁定 Python 3.9，无法使用 3.10+ 语法与较新依赖 | `Dockerfile:1`；`AGENTS.md` 第 2 节 core 语法约束 | 评估升级运行时并同步语法检查与 Docker 镜像 | 已接受（有意约束，复审条件：基础镜像升级） |
-| L3 | 中 | 无配置文件、无多账号、无任务队列；每次运行需手工输入 | `core/settings.py`；`ui/app/pages/config_page.py` 队列与历史账号；`ui/app/main_window.py` `_start_queue`；`tests/test_settings.py`、`tests/test_ui_config_page.py`、`tests/test_ui_main_window.py` | 增加本地配置与账号隔离（需先定凭据存储方案） | 已解决（2026-11-26：GUI 支持非敏感配置记忆、历史账号用户名、顺序任务队列；密码不落盘，CLI 保持旧交互） |
+| L3 | 中 | 无配置文件、无多账号、无任务队列；每次运行需手工输入 | `core/settings.py`；`core/history.py`（按类型执行记录）；`ui/app/pages/config_page.py` 队列与历史账号；`ui/app/main_window.py` `_start_queue`；`tests/test_settings.py`、`tests/test_history.py`、`tests/test_ui_config_page.py` | 增加本地配置与账号隔离（需先定凭据存储方案） | 已解决（2026-11-26：GUI 支持非敏感配置记忆、历史账号用户名、顺序任务队列；2026-11-27 增加按任务类型的执行记录与勾选恢复；密码不落盘，CLI 保持旧交互） |
 | L4 | 中 | GUI 依赖未纳入 `requirement.txt`，新环境装完依赖仍无法启动 GUI | `requirements-ui.txt`（含 `requirement.txt` 与 PySide6 6.12.0） | 拆分 `requirements-ui.txt` 或使用 extras | 已解决（2026-11-26：新增 `requirements-ui.txt`，README 与 AGENTS 同步） |
 | L5 | 中 | 启动脚本依赖未验证的 Windows Python；`dist/main.exe` 为 2026-09-25 构建，不含 D0–D17 修复 | `tools/build_exe.ps1`；`dist/main.exe` 重建于 2026-11-26 18:50；`main.exe` 与 `dist/main.exe` 同源 | 重新打包并在 Windows 干净环境验证 | 已解决（2026-11-26：Windows Python 3.9 + PyInstaller 6.22.3 重建 `main.exe`/`dist/main.exe`，13,554,797 字节，SHA256 `47FD88E378BEE3DB5FA045D0CE3F8112804E6749A7738E63F3D41EB90A897872`；产物输入 `0` 自检退出码 0；构建固化为 `tools/build_exe.ps1`；未在另一台干净 Windows 机器复验） |
 
