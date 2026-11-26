@@ -20,7 +20,9 @@
 
 | 路径 | 职责 | 改动规则 |
 |---|---|---|
-| `main.py`、`welearn_*.py` | CLI 入口与自动化逻辑 | 仅允许 `ask` 注入点（13 处）与 `simulate` 的 `should_cancel` 检查点改动；禁止改动请求逻辑与输出文案 |
+| `main.py` | CLI 菜单入口 | 可改 |
+| `welearn_*.py` | core 薄壳：保留旧函数名，调用 `core/cli.py` | 仅允许入口适配改动 |
+| `legacy/` | 旧脚本实现归档，仅供 `ui_sidecar.py` 回退使用 | 禁止新增功能；改动需同步文档 |
 | `ui_sidecar.py` | GUI 与脚本之间的适配进程 | 可改；stdout 只能输出 JSON Lines |
 | `core/` | 阶段 2 核心：配置、认证、课程、任务与事件 | 禁止依赖 Qt；请求参数与顺序必须与原脚本一致；禁止 3.10+ 语法 |
 | `tests/` | core 与 UI 单元测试（unittest + 录制式假 Session + offscreen Qt） | 禁止发起真实网络请求；无 PySide6 时 UI 用例自动跳过 |
@@ -69,7 +71,7 @@
 
 ## 5. UI 专项约束
 
-- 阶段边界：当前为阶段 2 的 W4（GUI 切换 CoreRunner），已完成 `core/tasks` 两类任务与进程内执行器，57 个 core 单测与 32 个 UI 单测通过。W5 起才允许把旧脚本改为薄壳；`ui_sidecar.py` 保留但不再接入主窗口。
+- 阶段边界：阶段 2 已完成（W1–W5）。CLI 与 GUI 均使用 `core`；`welearn_*.py` 为薄壳，旧实现归档 `legacy/`；63 个 core 单测与 32 个 UI 单测通过。真实登录恢复后需完成 CLI 输出逐行比对。
 - 技术栈：PySide6 原生控件 + QSS；不引入 qfluentwidgets 等组件库。
 - 解耦：`ui/` 不得 import `welearn_time` 或 `welearn_accuracy`；跨层通信只通过 `contract.py` 定义的契约。
 - 状态机：按钮显隐与表单可编辑性只由 `TaskState` 推导，禁止页面各自判断。

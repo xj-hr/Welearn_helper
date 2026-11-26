@@ -1,6 +1,6 @@
 # 阶段 2：Core API 设计文档
 
-状态：W1 已完成（core 基础模块 + 25 个单测）；W2 已完成（时长任务 + 11 个单测）；W3 已完成（正确率任务 + 10 个单测）；W4 已完成（GUI 切换 CoreRunner + 2 个线程级测试）；W5 未实施
+状态：W1–W5 已完成：CLI 与 GUI 均使用 `core`，旧脚本归档到 `legacy/` 供 sidecar 回退；真实账号验证待平台登录恢复
 依据：[ui-architecture.md](ui-architecture.md) §7.7、§9 阶段 2，以及 `welearn_time.py`、`welearn_accuracy.py` 现有实现
 约束：运行时含 Dockerfile 的 Python 3.9；core 不得使用 3.10+ 语法，不新增第三方依赖
 
@@ -332,6 +332,8 @@ W4 新增 `ui/app/core/core_runner.py`：`QThread` 内 `asyncio.run(run_*)`，�
 | `welearn_time.py` | 退化为薄壳：`input` 收集参数 → 构造 `TaskConfig` → `run_duration(concurrency=0)` → 事件转 `print` |
 | `welearn_accuracy.py` | 同上，映射到 `run_accuracy`，保留原有汇总文案 |
 | 兼容性 | 旧函数名 `welearn_time_run`、`welearn_accuracy_run` 保留至少一个版本，便于回滚 |
+
+**实施状态（W5）**：`core/cli.py` 提供 `run_time_cli`、`run_accuracy_cli`；`welearn_time.py` / `welearn_accuracy.py` 已改为薄壳并接入 `main.py`；原实现归档到 `legacy/`，供 `ui_sidecar.py` 回退使用。真实登录恢复后仍需逐行比对 CLI 输出。
 
 CLI 的事件转 `print` 需逐条对齐现有文案（含 `printline()` 的 51 个 `-`、`[即将完成]`、`[!!跳过!!]`、方式1/方式2 行），差异清单在 W5 单独评审。
 

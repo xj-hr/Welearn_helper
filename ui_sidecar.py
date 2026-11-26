@@ -28,8 +28,7 @@ from datetime import datetime
 
 import tls_client
 
-import welearn_accuracy
-import welearn_time
+from legacy import welearn_accuracy, welearn_time
 from core.auth import WelearnSession
 from core.errors import AuthError, WelearnError
 from core.events import LogEvent
