@@ -1,0 +1,570 @@
+"""任务配置页：账号、任务类型、目标、参数与启动。"""
+
+from __future__ import annotations
+
+from PySide6.QtCore import Qt, Signal
+from PySide6.QtWidgets import (
+    QButtonGroup,
+    QCheckBox,
+    QComboBox,
+    QGridLayout,
+    QHBoxLayout,
+    QLabel,
+    QLineEdit,
+    QPushButton,
+    QRadioButton,
+    QScrollArea,
+    QSpinBox,
+    QStackedWidget,
+    QToolButton,
+    QVBoxLayout,
+    QWidget,
+)
+
+from ..core.contract import RangeParam, TaskConfig, TaskMode
+from ..core.store import TaskStore
+from ..widgets.card import Card
+from ..widgets.mode_card import ModeCard
+
+class ConfigPage(QWidget):
+    start_requested = Signal()
+    # 凭据由配置页交给主窗口，再由 sidecar 客户端完成登录与查询
+    courses_requested = Signal(str, str)
+    units_requested = Signal(str)
+
+    def __init__(self, store: TaskStore, parent=None) -> None:
+        super().__init__(parent)
+        self.store = store
+        self._editable = True
+        self._load_error = ""
+        self._build()
+        self._wire()
+        self._apply_param_enabled()
+        self._refresh_courses()
+
+    # ---- 构建 ----
+
+    def _build(self) -> None:
+        root = QVBoxLayout(self)
+        root.setContentsMargins(0, 0, 0, 0)
+        root.setSpacing(0)
+
+        scroll = QScrollArea()
+        scroll.setWidgetResizable(True)
+        root.addWidget(scroll)
+
+        container = QWidget()
+        content = QVBoxLayout(container)
+        content.setContentsMargins(24, 20, 24, 24)
+        content.setSpacing(16)
+        scroll.setWidget(container)
+
+        content.addWidget(self._build_account_card())
+        content.addWidget(self._build_mode_card())
+        content.addWidget(self._build_target_card())
+        content.addWidget(self._build_param_card())
+        content.addWidget(self._build_advanced_card())
+        content.addLayout(self._build_footer())
+        content.addStretch()
+
+    def _build_account_card(self) -> Card:
+        card = Card(
+            "账号",
+            "凭据仅保存在本次运行的内存中，任务结束后清除，不写入磁盘。",
+        )
+        grid = QGridLayout()
+        grid.setHorizontalSpacing(16)
+        grid.setVerticalSpacing(6)
+
+        username_label = QLabel("用户名")
+        password_label = QLabel("密码")
+
+        self.username_edit = QLineEdit()
+        self.username_edit.setPlaceholderText("学号或邮箱")
+        self.username_edit.setClearButtonEnabled(True)
+
+        self.password_edit = QLineEdit()
+        self.password_edit.setPlaceholderText("登录密码")
+        self.password_edit.setEchoMode(QLineEdit.Password)
+
+        self.show_password = QToolButton()
+        self.show_password.setText("显示")
+        self.show_password.setCheckable(True)
+
+        password_row = QHBoxLayout()
+        password_row.setSpacing(6)
+        password_row.addWidget(self.password_edit, 1)
+        password_row.addWidget(self.show_password)
+
+        self.username_error = self._error_label()
+        self.password_error = self._error_label()
+
+        grid.addWidget(username_label, 0, 0)
+        grid.addWidget(password_label, 0, 1)
+        grid.addWidget(self.username_edit, 1, 0)
+        grid.addLayout(password_row, 1, 1)
+        grid.addWidget(self.username_error, 2, 0)
+        grid.addWidget(self.password_error, 2, 1)
+        grid.setColumnStretch(0, 1)
+        grid.setColumnStretch(1, 1)
+
+        card.add_layout(grid)
+        return card
+
+    def _build_mode_card(self) -> Card:
+        card = Card("任务类型")
+        row = QHBoxLayout()
+        row.setSpacing(12)
+
+        self.mode_group = QButtonGroup(self)
+        self.accuracy_card = ModeCard(
+            TaskMode.ACCURACY, "完成度与正确率", "提交章节完成状态与分数"
+        )
+        self.time_card = ModeCard(
+            TaskMode.TIME, "学习时长", "模拟学习心跳，累积在线时长"
+        )
+        self.mode_group.addButton(self.accuracy_card.radio)
+        self.mode_group.addButton(self.time_card.radio)
+        self.accuracy_card.radio.setChecked(True)
+
+        row.addWidget(self.accuracy_card, 1)
+        row.addWidget(self.time_card, 1)
+        card.add_layout(row)
+        return card
+
+    def _build_target_card(self) -> Card:
+        card = Card("目标")
+        grid = QGridLayout()
+        grid.setHorizontalSpacing(12)
+        grid.setVerticalSpacing(6)
+
+        self.course_combo = QComboBox()
+        self.refresh_button = QPushButton("刷新")
+
+        self.unit_combo = QComboBox()
+        self.course_error = self._error_label()
+
+        grid.addWidget(QLabel("课程"), 0, 0)
+        grid.addWidget(self.course_combo, 0, 1)
+        grid.addWidget(self.refresh_button, 0, 2)
+        grid.addWidget(QLabel("单元"), 1, 0)
+        grid.addWidget(self.unit_combo, 1, 1, 1, 2)
+        grid.addWidget(self.course_error, 2, 1, 1, 2)
+        grid.setColumnStretch(1, 1)
+
+        card.add_layout(grid)
+        return card
+
+    def _build_param_card(self) -> Card:
+        card = Card("参数")
+        self.param_stack = QStackedWidget()
+        self.param_stack.addWidget(self._build_accuracy_panel())
+        self.param_stack.addWidget(self._build_duration_panel())
+        card.add_widget(self.param_stack)
+
+        self.param_error = self._error_label()
+        card.add_widget(self.param_error)
+        return card
+
+    def _build_accuracy_panel(self) -> QWidget:
+        panel = QWidget()
+        layout = QVBoxLayout(panel)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setSpacing(6)
+
+        self.accuracy_group = QButtonGroup(self)
+        self.accuracy_fixed_radio = QRadioButton("固定")
+        self.accuracy_random_radio = QRadioButton("随机")
+        self.accuracy_group.addButton(self.accuracy_fixed_radio)
+        self.accuracy_group.addButton(self.accuracy_random_radio)
+        self.accuracy_fixed_radio.setChecked(True)
+
+        self.accuracy_fixed_spin = self._spin(0, 100, 100, " %")
+        self.accuracy_min_spin = self._spin(0, 100, 70, " %")
+        self.accuracy_max_spin = self._spin(0, 100, 100, " %")
+
+        row = QHBoxLayout()
+        row.setSpacing(8)
+        row.addWidget(self.accuracy_fixed_radio)
+        row.addWidget(self.accuracy_fixed_spin)
+        row.addSpacing(24)
+        row.addWidget(self.accuracy_random_radio)
+        row.addWidget(self.accuracy_min_spin)
+        row.addWidget(QLabel("~"))
+        row.addWidget(self.accuracy_max_spin)
+        row.addStretch()
+        layout.addLayout(row)
+
+        hint = QLabel("正确率取值 0–100，随机模式下限不得大于上限。")
+        hint.setObjectName("Muted")
+        layout.addWidget(hint)
+        return panel
+
+    def _build_duration_panel(self) -> QWidget:
+        panel = QWidget()
+        layout = QVBoxLayout(panel)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setSpacing(6)
+
+        self.duration_group = QButtonGroup(self)
+        self.duration_fixed_radio = QRadioButton("固定")
+        self.duration_random_radio = QRadioButton("随机")
+        self.duration_group.addButton(self.duration_fixed_radio)
+        self.duration_group.addButton(self.duration_random_radio)
+        self.duration_fixed_radio.setChecked(True)
+
+        self.duration_fixed_spin = self._spin(1, 86400, 30, " 秒")
+        self.duration_min_spin = self._spin(1, 86400, 10, " 秒")
+        self.duration_max_spin = self._spin(1, 86400, 30, " 秒")
+
+        row = QHBoxLayout()
+        row.setSpacing(8)
+        row.addWidget(self.duration_fixed_radio)
+        row.addWidget(self.duration_fixed_spin)
+        row.addSpacing(24)
+        row.addWidget(self.duration_random_radio)
+        row.addWidget(self.duration_min_spin)
+        row.addWidget(QLabel("~"))
+        row.addWidget(self.duration_max_spin)
+        row.addStretch()
+        layout.addLayout(row)
+
+        hint = QLabel("单章节目标时长 1–86400 秒，随机模式下限不得大于上限。")
+        hint.setObjectName("Muted")
+        layout.addWidget(hint)
+        return panel
+
+    def _build_advanced_card(self) -> Card:
+        card = Card()
+        self.advanced_toggle = QToolButton()
+        self.advanced_toggle.setText("高级设置")
+        self.advanced_toggle.setCheckable(True)
+        self.advanced_toggle.setArrowType(Qt.RightArrow)
+        self.advanced_toggle.setToolButtonStyle(Qt.ToolButtonTextBesideIcon)
+        card.add_widget(self.advanced_toggle)
+
+        self.advanced_panel = QWidget()
+        panel_layout = QVBoxLayout(self.advanced_panel)
+        panel_layout.setContentsMargins(0, 0, 0, 0)
+        panel_layout.setSpacing(6)
+
+        self.notify_checkbox = QCheckBox("任务结束后播放提示音")
+        self.notify_checkbox.setChecked(True)
+        panel_layout.addWidget(self.notify_checkbox)
+
+        note = QLabel("请求间隔与并发由脚本内部固定，界面不提供修改。")
+        note.setObjectName("Muted")
+        note.setWordWrap(True)
+        panel_layout.addWidget(note)
+
+        self.advanced_panel.setVisible(False)
+        card.add_widget(self.advanced_panel)
+        return card
+
+    def _build_footer(self) -> QHBoxLayout:
+        footer = QHBoxLayout()
+        footer.setSpacing(8)
+
+        self.running_hint = QLabel("任务运行中，配置已锁定。")
+        self.running_hint.setObjectName("Muted")
+        self.running_hint.setVisible(False)
+        footer.addWidget(self.running_hint)
+        footer.addStretch()
+
+        self.reset_button = QPushButton("重置")
+        self.start_button = QPushButton("开始任务")
+        self.start_button.setObjectName("Primary")
+        footer.addWidget(self.reset_button)
+        footer.addWidget(self.start_button)
+        return footer
+
+    def _spin(self, minimum: int, maximum: int, value: int, suffix: str) -> QSpinBox:
+        spin = QSpinBox()
+        spin.setRange(minimum, maximum)
+        spin.setValue(value)
+        spin.setSuffix(suffix)
+        spin.setFixedWidth(112)
+        return spin
+
+    def _error_label(self) -> QLabel:
+        label = QLabel("")
+        label.setObjectName("FieldError")
+        label.setVisible(False)
+        return label
+
+    # ---- 信号 ----
+
+    def _wire(self) -> None:
+        self.username_edit.textChanged.connect(self._refresh_validation)
+        self.password_edit.textChanged.connect(self._refresh_validation)
+        self.show_password.toggled.connect(self._toggle_password)
+
+        self.mode_group.buttonClicked.connect(self._on_mode_changed)
+        self.accuracy_fixed_radio.toggled.connect(self._apply_param_enabled)
+        self.duration_fixed_radio.toggled.connect(self._apply_param_enabled)
+
+        for spin in (
+            self.accuracy_fixed_spin,
+            self.accuracy_min_spin,
+            self.accuracy_max_spin,
+            self.duration_fixed_spin,
+            self.duration_min_spin,
+            self.duration_max_spin,
+        ):
+            spin.valueChanged.connect(self._refresh_validation)
+
+        self.course_combo.currentIndexChanged.connect(self._on_course_changed)
+        self.refresh_button.clicked.connect(self._refresh_courses)
+        self.advanced_toggle.toggled.connect(self._toggle_advanced)
+        self.start_button.clicked.connect(self.start_requested.emit)
+        self.reset_button.clicked.connect(self.reset)
+
+    # ---- 行为 ----
+
+    def _toggle_password(self, visible: bool) -> None:
+        self.password_edit.setEchoMode(QLineEdit.Normal if visible else QLineEdit.Password)
+        self.show_password.setText("隐藏" if visible else "显示")
+
+    def _toggle_advanced(self, checked: bool) -> None:
+        self.advanced_panel.setVisible(checked)
+        self.advanced_toggle.setArrowType(Qt.DownArrow if checked else Qt.RightArrow)
+
+    def _on_mode_changed(self, *_) -> None:
+        mode = self._current_mode()
+        self.param_stack.setCurrentIndex(0 if mode is TaskMode.ACCURACY else 1)
+        self._refresh_validation()
+
+    def _on_course_changed(self, *_) -> None:
+        self._request_units()
+        self._refresh_validation()
+
+    def _current_mode(self) -> TaskMode:
+        return TaskMode.ACCURACY if self.accuracy_card.radio.isChecked() else TaskMode.TIME
+
+    def _request_units(self) -> None:
+        course_id = self.course_combo.currentData()
+        self.unit_combo.blockSignals(True)
+        self.unit_combo.clear()
+        if course_id is None:
+            self.unit_combo.addItem("全部单元", 0)
+            self.unit_combo.blockSignals(False)
+            return
+        self.unit_combo.addItem("单元加载中…", 0)
+        self.unit_combo.blockSignals(False)
+        self.units_requested.emit(str(course_id))
+
+    def _finish_refresh(self) -> None:
+        self.refresh_button.setEnabled(self._editable)
+        self.refresh_button.setText("刷新")
+        self._refresh_validation()
+
+    def _refresh_courses(self) -> None:
+        self._load_error = ""
+        username = self.username_edit.text().strip()
+        password = self.password_edit.text()
+
+        self.course_combo.blockSignals(True)
+        self.course_combo.clear()
+        if not username or not password:
+            self.course_combo.addItem("填写账号后刷新课程", None)
+            self.course_combo.blockSignals(False)
+            self._request_units()
+            self._refresh_validation()
+            return
+
+        self.course_combo.addItem("正在登录并加载课程…", None)
+        self.course_combo.blockSignals(False)
+        self.refresh_button.setEnabled(False)
+        self.refresh_button.setText("刷新中…")
+        self.unit_combo.blockSignals(True)
+        self.unit_combo.clear()
+        self.unit_combo.addItem("等待课程列表…", 0)
+        self.unit_combo.blockSignals(False)
+        self.courses_requested.emit(username, password)
+
+    # ---- sidecar 回填 ----
+
+    def set_courses(self, items: list) -> None:
+        self.course_combo.blockSignals(True)
+        self.course_combo.clear()
+        if not items:
+            self.course_combo.addItem("账号下没有课程", None)
+            self.course_combo.blockSignals(False)
+            self._load_error = "账号下没有课程"
+            self._finish_refresh()
+            return
+
+        for item in items:
+            name = str(item.get("name") or "")
+            percent = int(item.get("percent") or 0)
+            self.course_combo.addItem(f"{name}　完成度 {percent}%", str(item.get("id")))
+        self.course_combo.blockSignals(False)
+        self._finish_refresh()
+        self.store.add_log("info", "课程", f"已加载 {len(items)} 门课程")
+        self._request_units()
+
+    def set_units(self, items: list) -> None:
+        self.unit_combo.blockSignals(True)
+        self.unit_combo.clear()
+        self.unit_combo.addItem("全部单元", 0)
+        for item in items:
+            unitname = str(item.get("unitname") or "")
+            name = str(item.get("name") or "")
+            label = f"{unitname}　{name}".strip()
+            self.unit_combo.addItem(label, int(item.get("index") or 0))
+        self.unit_combo.blockSignals(False)
+        self._refresh_validation()
+
+    def set_prep_error(self, message: str) -> None:
+        self._load_error = message
+        self.course_combo.blockSignals(True)
+        self.course_combo.clear()
+        self.course_combo.addItem("课程加载失败，修改账号后重试", None)
+        self.course_combo.blockSignals(False)
+        self._finish_refresh()
+        self.store.add_log("error", "课程", message)
+
+    def _collect_errors(self) -> dict[str, str]:
+        errors: dict[str, str] = {}
+
+        username = self.username_edit.text().strip()
+        if not username:
+            errors["username"] = "请输入用户名"
+        elif len(username) > 64:
+            errors["username"] = "用户名不超过 64 个字符"
+
+        password = self.password_edit.text()
+        if not password:
+            errors["password"] = "请输入密码"
+        elif len(password) > 128:
+            errors["password"] = "密码不超过 128 个字符"
+
+        if self.course_combo.currentData() is None:
+            errors["course"] = "请填写账号并刷新课程"
+
+        mode = self._current_mode()
+        if mode is TaskMode.ACCURACY and not self.accuracy_fixed_radio.isChecked():
+            if self.accuracy_min_spin.value() > self.accuracy_max_spin.value():
+                errors["param"] = "正确率下限不能大于上限"
+        if mode is TaskMode.TIME and not self.duration_fixed_radio.isChecked():
+            if self.duration_min_spin.value() > self.duration_max_spin.value():
+                errors["param"] = "时长下限不能大于上限"
+
+        return errors
+
+    def _refresh_validation(self, *_) -> None:
+        errors = self._collect_errors()
+        self._show_error(self.username_error, errors.get("username"))
+        self._show_error(self.password_error, errors.get("password"))
+        self._show_error(self.course_error, errors.get("course") or self._load_error)
+        self._show_error(self.param_error, errors.get("param"))
+        self._mark_error(self.username_edit, "username" in errors)
+        self._mark_error(self.password_edit, "password" in errors)
+        self.start_button.setEnabled(self._editable and not errors)
+
+    def _apply_param_enabled(self, *_) -> None:
+        accuracy_fixed = self.accuracy_fixed_radio.isChecked()
+        self.accuracy_fixed_spin.setEnabled(self._editable and accuracy_fixed)
+        self.accuracy_min_spin.setEnabled(self._editable and not accuracy_fixed)
+        self.accuracy_max_spin.setEnabled(self._editable and not accuracy_fixed)
+
+        duration_fixed = self.duration_fixed_radio.isChecked()
+        self.duration_fixed_spin.setEnabled(self._editable and duration_fixed)
+        self.duration_min_spin.setEnabled(self._editable and not duration_fixed)
+        self.duration_max_spin.setEnabled(self._editable and not duration_fixed)
+
+    def _show_error(self, label: QLabel, message: str | None) -> None:
+        label.setText(message or "")
+        label.setVisible(bool(message))
+
+    def _mark_error(self, widget: QLineEdit, has_error: bool) -> None:
+        widget.setProperty("error", has_error)
+        widget.style().unpolish(widget)
+        widget.style().polish(widget)
+
+    # ---- 对外接口 ----
+
+    def build_config(self, show_errors: bool = False):
+        """校验并返回 TaskConfig；存在错误时返回 None。"""
+        self._refresh_validation()
+        errors = self._collect_errors()
+        if errors:
+            if show_errors:
+                if "username" in errors:
+                    self.username_edit.setFocus()
+                elif "password" in errors:
+                    self.password_edit.setFocus()
+                elif "course" in errors:
+                    self.course_combo.setFocus()
+            return None
+
+        course_text = self.course_combo.currentText()
+        course_name = course_text.split("　")[0]
+        mode = self._current_mode()
+
+        return TaskConfig(
+            username=self.username_edit.text().strip(),
+            password=self.password_edit.text(),
+            mode=mode,
+            course_id=str(self.course_combo.currentData()),
+            course_name=course_name,
+            unit_index=int(self.unit_combo.currentData() or 0),
+            accuracy=RangeParam(
+                mode="fixed" if self.accuracy_fixed_radio.isChecked() else "random",
+                fixed=self.accuracy_fixed_spin.value(),
+                minimum=self.accuracy_min_spin.value(),
+                maximum=self.accuracy_max_spin.value(),
+            ),
+            duration=RangeParam(
+                mode="fixed" if self.duration_fixed_radio.isChecked() else "random",
+                fixed=self.duration_fixed_spin.value(),
+                minimum=self.duration_min_spin.value(),
+                maximum=self.duration_max_spin.value(),
+            ),
+        )
+
+    @property
+    def notify_on_finish(self) -> bool:
+        return self.notify_checkbox.isChecked()
+
+    def set_editable(self, editable: bool) -> None:
+        self._editable = editable
+        widgets = (
+            self.username_edit,
+            self.password_edit,
+            self.show_password,
+            self.accuracy_card,
+            self.time_card,
+            self.course_combo,
+            self.refresh_button,
+            self.unit_combo,
+            self.accuracy_fixed_radio,
+            self.accuracy_random_radio,
+            self.duration_fixed_radio,
+            self.duration_random_radio,
+            self.advanced_toggle,
+            self.notify_checkbox,
+            self.reset_button,
+        )
+        for widget in widgets:
+            widget.setEnabled(editable)
+        self.running_hint.setVisible(not editable)
+        self._apply_param_enabled()
+        self._refresh_validation()
+
+    def reset(self) -> None:
+        self.username_edit.clear()
+        self.password_edit.clear()
+        self.show_password.setChecked(False)
+        self.accuracy_card.radio.setChecked(True)
+        self.accuracy_fixed_radio.setChecked(True)
+        self.accuracy_fixed_spin.setValue(100)
+        self.accuracy_min_spin.setValue(70)
+        self.accuracy_max_spin.setValue(100)
+        self.duration_fixed_radio.setChecked(True)
+        self.duration_fixed_spin.setValue(30)
+        self.duration_min_spin.setValue(10)
+        self.duration_max_spin.setValue(30)
+        self._on_mode_changed()
+        self._refresh_courses()
+        self._apply_param_enabled()

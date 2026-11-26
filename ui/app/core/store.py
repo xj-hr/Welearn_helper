@@ -1,0 +1,83 @@
+"""任务状态存储：页面之间共享的唯一数据源。"""
+
+from __future__ import annotations
+
+from datetime import datetime
+from typing import Optional
+
+from PySide6.QtCore import QObject, Signal
+
+from .contract import ChapterRecord, LogRecord, Summary, TaskConfig, TaskState
+
+
+class TaskStore(QObject):
+    state_changed = Signal(object)
+    config_changed = Signal(object)
+    log_added = Signal(object)
+    logs_cleared = Signal()
+    chapters_reset = Signal()
+    chapter_updated = Signal(object)
+    progress_changed = Signal(int, int)
+    summary_ready = Signal(object)
+
+    MAX_LOGS = 5000
+
+    def __init__(self, parent: Optional[QObject] = None) -> None:
+        super().__init__(parent)
+        self.state: TaskState = TaskState.IDLE
+        self.config = TaskConfig()
+        self.logs: list[LogRecord] = []
+        self.chapters: list[ChapterRecord] = []
+        self.started_at: Optional[datetime] = None
+        self.done = 0
+        self.total = 0
+
+    def set_config(self, config: TaskConfig) -> None:
+        self.config = config
+        self.config_changed.emit(config)
+
+    def set_state(self, state: TaskState) -> None:
+        if self.state is state:
+            return
+        self.state = state
+        if state is TaskState.RUNNING and self.started_at is None:
+            self.started_at = datetime.now()
+        self.state_changed.emit(state)
+
+    def add_log(self, level: str, source: str, message: str) -> None:
+        record = LogRecord(datetime.now(), level, source, message)
+        self.logs.append(record)
+        if len(self.logs) > self.MAX_LOGS:
+            del self.logs[0]
+        self.log_added.emit(record)
+
+    def clear_logs(self) -> None:
+        self.logs.clear()
+        self.logs_cleared.emit()
+
+    def upsert_chapter(self, record: ChapterRecord) -> None:
+        for index, existing in enumerate(self.chapters):
+            if existing.name == record.name:
+                self.chapters[index] = record
+                break
+        else:
+            self.chapters.append(record)
+        self.chapter_updated.emit(record)
+
+    def set_progress(self, done: int, total: int) -> None:
+        self.done = done
+        self.total = total
+        self.progress_changed.emit(done, total)
+
+    def set_summary(self, summary: Summary) -> None:
+        self.summary_ready.emit(summary)
+
+    def reset_run(self) -> None:
+        self.logs.clear()
+        self.chapters.clear()
+        self.started_at = None
+        self.done = 0
+        self.total = 0
+        self.logs_cleared.emit()
+        self.chapters_reset.emit()
+        self.progress_changed.emit(0, 0)

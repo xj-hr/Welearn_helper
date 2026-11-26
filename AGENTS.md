@@ -20,9 +20,12 @@
 
 | 路径 | 职责 | 改动规则 |
 |---|---|---|
-| `main.py`、`welearn_*.py` | CLI 入口与自动化逻辑 | 阶段 0 禁止修改 |
+| `main.py`、`welearn_*.py` | CLI 入口与自动化逻辑 | 仅允许 `ask` 注入点（13 处）与 `simulate` 的 `should_cancel` 检查点改动；禁止改动请求逻辑与输出文案 |
+| `ui_sidecar.py` | GUI 与脚本之间的适配进程 | 可改；stdout 只能输出 JSON Lines |
 | `ui/main.py` | 桌面界面入口 | 可改 |
 | `ui/app/core/contract.py` | 配置与事件契约，对齐 sidecar 协议 | 字段变更需同步架构文档第 7 节 |
+| `ui/app/core/sidecar_client.py` | sidecar 子进程客户端与执行器 | 可改 |
+| `ui/app/core/output_parser.py` | 脚本输出行重组与章节解析，禁止依赖 Qt | 可改 |
 | `ui/app/core/sim_runner.py` | 模拟事件流，不发网络请求 | 可改，但不得引入网络调用 |
 | `ui/app/theme.py` | 设计令牌与 QSS | 新增颜色必须在此登记 |
 | `docs/ui-architecture.md` | 架构基线 | 可改，须与代码保持一致 |
@@ -34,7 +37,7 @@
 
 | 目的 | 命令 |
 |---|---|
-| UI 语法检查 | `wsl.exe -e bash -lc "cd /mnt/f/Welearn_helper && python3 -m compileall -q ui"` |
+| UI 语法检查 | `wsl.exe -e bash -lc "cd /mnt/f/Welearn_helper && python3 -m compileall -q ui ui_sidecar.py"` |
 | 启动骨架（WSLg） | `wsl.exe -e bash -lc "cd /mnt/f/Welearn_helper && DISPLAY=:0 python3 ui/main.py"` |
 | 无图形验证 | `QT_QPA_PLATFORM=offscreen python3 <测试脚本>` |
 | 确认 PySide6 | `python3 -c "import PySide6; print(PySide6.__version__)"`，实测 6.12.0 |
@@ -60,7 +63,7 @@
 
 ## 5. UI 专项约束
 
-- 阶段边界：当前为阶段 0（骨架）。禁止实现真实网络请求、sidecar、修改 `welearn_*.py`、引入第三方 UI 框架。
+- 阶段边界：当前为阶段 1 的 W3（sidecar 适配）。已完成 13 处 `ask` 注入、`ui_sidecar.py`、`SidecarClient`、课程/单元真实查询与执行器切换；仅允许在 `simulate` 内新增取消检查点，禁止改动请求逻辑与输出文案。真实账号验证需由用户本地执行。
 - 技术栈：PySide6 原生控件 + QSS；不引入 qfluentwidgets 等组件库。
 - 解耦：`ui/` 不得 import `welearn_time` 或 `welearn_accuracy`；跨层通信只通过 `contract.py` 定义的契约。
 - 状态机：按钮显隐与表单可编辑性只由 `TaskState` 推导，禁止页面各自判断。

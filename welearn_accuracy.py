@@ -5,6 +5,9 @@ import time
 import tls_client
 session = tls_client.Session(client_identifier="chrome_120", debug=False)
 
+# 输入入口：CLI 默认使用 input，sidecar 可在导入后替换本可调用对象
+ask = input
+
 def printline():
     print('-'*51)
 
@@ -93,8 +96,8 @@ def login(user, pwd):
 # ---------以上修改---------------------
 
 def welearn_accuracy_run():
-    user = input("请输入用户名=>")
-    pwd = input("请输入密码=>")
+    user = ask("请输入用户名=>")
+    pwd = ask("请输入密码=>")
     login(user, pwd)
     printline()
     while True:
@@ -105,7 +108,7 @@ def welearn_accuracy_run():
         response = session.get(url, headers={"Referer": "https://welearn.sflep.com/2019/student/index.aspx"})
 
         if '\"clist\":[]}' in response.text:
-            input('发生错误!!!可能是登录错误或没有课程!!!')
+            ask('发生错误!!!可能是登录错误或没有课程!!!')
             exit(0)
         else:
             print('查询课程成功!!!')
@@ -117,7 +120,7 @@ def welearn_accuracy_run():
             print(f'[NO.{i:>2}] 完成度{course["per"]:>3}% {course["name"]}')
 
         # 选择课程
-        order = int(input("\n请输入需要完成的课程序号（上方[]内的数字）: "))
+        order = int(ask("\n请输入需要完成的课程序号（上方[]内的数字）: "))
         cid = back[order - 1]["cid"]
         printline()
         print("获取单元中...")
@@ -148,9 +151,9 @@ def welearn_accuracy_run():
                 print(f'[NO.{i:>2d}]  [已开放]  {x["unitname"]}  {x["name"]}')
             else:
                 print(f'[NO.{i:>2d}] ![未开放]! {x["unitname"]}  {x["name"]}')
-        unitidx = int(input('\n\n请选择需要完成的单元序号（上方[]内的数字，输入0为按顺序刷全部单元）： '))
+        unitidx = int(ask('\n\n请选择需要完成的单元序号（上方[]内的数字，输入0为按顺序刷全部单元）： '))
         printline()
-        inputcrate = input(
+        inputcrate = ask(
             '模式1:每个练习指定正确率，请直接输入指定的正确率\n如:希望每个练习正确率均为100，则输入 100\n\n模式2:每个练习随机正确率，请输入正确率上下限并用英文逗号隔开\n如:希望每个练习正确率为70～100，则输入 70,100\n\n请严格按照以上格式输入每个练习的正确率: ')
         if ',' in inputcrate:
             mycrate = eval(inputcrate)
@@ -262,4 +265,4 @@ def welearn_accuracy_run():
     本软件遵守GPLv3协议，且免费、开源，禁止售卖!
     本软件遵守GPLv3协议，且免费、开源，禁止售卖!
     **********  Created By Avenshy & SSmJaE  **********""")
-    input("Press any key to exit...")
+    ask("Press any key to exit...")

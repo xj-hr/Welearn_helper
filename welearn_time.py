@@ -23,6 +23,18 @@ errors: List[str] = []
 maxLearningTime: int = 0
 session = tls_client.Session(client_identifier="chrome_120", debug=False)
 
+# 输入入口：CLI 默认使用 input，sidecar 可在导入后替换本可调用对象
+ask = input
+
+
+class TaskCancelled(Exception):
+    """sidecar 请求终止时由 simulate 抛出；CLI 路径不会触发。"""
+
+
+def should_cancel() -> bool:
+    """取消检查点：CLI 恒为 False，sidecar 在导入后替换本函数。"""
+    return False
+
 # ---------以下修改---------------------
 def to_hex_byte_array(byte_array):
     return ''.join([f'{byte:02x}' for byte in byte_array])
@@ -120,7 +132,7 @@ def get_target_course_info():
         print('[id:{:>2d}]  完成度 {:>3d}%  {}'.format(index, course['per'], course['name']))
 
     #  get cid(course id) and uid(user id) and class id
-    index = int(input('\n请输入需要刷时长的课程id（id为上方[]内的序号）: '))
+    index = int(ask('\n请输入需要刷时长的课程id（id为上方[]内的序号）: '))
     cid = str(courseList[index - 1]['cid'])
     response = session.get(
         'https://welearn.sflep.com/2019/student/course_info.aspx?cid=' + cid,
@@ -165,7 +177,7 @@ def choose_unit():
         print(f"""[id:{index:>2d}]  {unit['unitname']}  {unit['name']}""")
 
     print("\n\n")
-    unitIndex = int(input('请选择要刷时长的单元id（id为上方[]内的序号，输入0为刷全部单元）： '))
+    unitIndex = int(ask('请选择要刷时长的单元id（id为上方[]内的序号，输入0为刷全部单元）： '))
 
 
 def input_time():
@@ -181,7 +193,7 @@ def input_time():
     '''))
     print("\n\n")
 
-    input_ = input("请严格按照以上格式输入: ")
+    input_ = ask("请严格按照以上格式输入: ")
     if(',' in input_):
         try:
             targetTime = [int(temp) for temp in input_.split(',')]
@@ -218,7 +230,7 @@ def output_results():
         ***************************************************
     '''))
     print("\n\n")
-    input("Press any key to exit...")
+    ask("Press any key to exit...")
 
 
 async def simulate(learningTime: int, chapter: Dict):
@@ -301,6 +313,9 @@ async def simulate(learningTime: int, chapter: Dict):
 
     for currentTime in range(1, learningTime + 1):
         await asyncio.sleep(1)
+
+        if should_cancel():
+            raise TaskCancelled(chapter.get('location', ''))
 
         if(currentTime % 60 == 0):
             session.post(
@@ -392,8 +407,8 @@ async def main():
     )
 
 def welearn_time_run():
-    user = input("请输入用户名=>")
-    pwd = input("请输入密码=>")
+    user = ask("请输入用户名=>")
+    pwd = ask("请输入密码=>")
 
     login(user, pwd)
     asyncio.run(main())
