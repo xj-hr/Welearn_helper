@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import base64
 import time
-from typing import Any, Tuple
+from typing import Any, Optional, Tuple
 
 import tls_client
 
@@ -43,11 +43,19 @@ def generate_cipher_text(password: str) -> Tuple[str, int]:
 
 
 class HttpClient:
-    """薄封装：统一超时并将所有请求异常转换为 NetworkError。"""
+    """薄封装：统一超时、有界重试，并将请求异常转换为 NetworkError。"""
 
-    def __init__(self, session: Any, timeout: float = DEFAULT_TIMEOUT_SECONDS) -> None:
+    def __init__(
+        self,
+        session: Any,
+        timeout: float = DEFAULT_TIMEOUT_SECONDS,
+        retry_attempts: int = 0,
+        retry_delay: float = 0.5,
+    ) -> None:
         self._session = session
         self._timeout = timeout
+        self._retry_attempts = max(0, int(retry_attempts))
+        self._retry_delay = max(0.0, float(retry_delay))
 
     @property
     def raw(self) -> Any:
@@ -57,16 +65,25 @@ class HttpClient:
     def timeout(self) -> float:
         return self._timeout
 
-    def get(self, url: str, **kwargs: Any) -> Any:
+    def _request(self, method: str, url: str, kwargs: Any) -> Any:
         kwargs.setdefault("timeout", self._timeout)
-        try:
-            return self._session.get(url, **kwargs)
-        except Exception as exc:
-            raise NetworkError("GET %s 失败：%s" % (url, exc)) from exc
+        attempts = self._retry_attempts + 1
+        last_error: Optional[Exception] = None
+        for attempt in range(attempts):
+            try:
+                return getattr(self._session, method)(url, **kwargs)
+            except Exception as exc:
+                last_error = exc
+                if attempt + 1 >= attempts:
+                    break
+                if self._retry_delay:
+                    time.sleep(self._retry_delay)
+        raise NetworkError(
+            "%s %s 失败：%s" % (method.upper(), url, last_error)
+        ) from last_error
+
+    def get(self, url: str, **kwargs: Any) -> Any:
+        return self._request("get", url, kwargs)
 
     def post(self, url: str, **kwargs: Any) -> Any:
-        kwargs.setdefault("timeout", self._timeout)
-        try:
-            return self._session.post(url, **kwargs)
-        except Exception as exc:
-            raise NetworkError("POST %s 失败：%s" % (url, exc)) from exc
+        return self._request("post", url, kwargs)

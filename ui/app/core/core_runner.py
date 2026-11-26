@@ -110,12 +110,14 @@ class _RunnerWorker(QThread):
             return http
         if runner._session is not None and runner._login_user and runner._login_user != runner._username:
             runner._session = runner._session_factory()
-            http = HttpClient(runner._session)
+            http = HttpClient(runner._session, retry_attempts=2)
         return self._login(http)
 
     def _login(self, http: HttpClient) -> HttpClient:
         runner = self.runner
-        session = WelearnSession(http, self._event_sink)
+        session = WelearnSession(
+            HttpClient(http.raw, timeout=http.timeout), self._event_sink
+        )
         session.login(runner._username, runner._password)
         runner._session = session.raw
         runner._login_user = runner._username
@@ -124,7 +126,7 @@ class _RunnerWorker(QThread):
     def _relogin(self) -> HttpClient:
         runner = self.runner
         runner._session = runner._session_factory()
-        return self._login(HttpClient(runner._session))
+        return self._login(HttpClient(runner._session, retry_attempts=2))
 
     def _with_relogin(self, http: HttpClient, action):
         """首个业务请求遇到会话失效时强制重登并重试一次。"""
@@ -145,7 +147,7 @@ class _RunnerWorker(QThread):
 
     def run(self) -> None:
         try:
-            http = HttpClient(self.runner._ensure_session())
+            http = HttpClient(self.runner._ensure_session(), retry_attempts=2)
             http = self._ensure_login(http)
 
             if self.mode == "courses":

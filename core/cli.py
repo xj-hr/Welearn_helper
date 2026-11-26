@@ -1,7 +1,7 @@
 """CLI 适配层：用旧脚本的交互话术驱动 core。
 
-W5 先落地适配层，``main.py`` 与 ``welearn_*.py`` 暂不切换；
-待真实登录恢复并完成输出比对后再替换入口。
+``main.py`` 与 ``welearn_*.py`` 已切换到本适配层；输出对齐与已知差异见
+``docs/defects.md`` 的 D5 记录。
 """
 
 from __future__ import annotations
@@ -40,7 +40,7 @@ def _login(http: HttpClient, username: str, password: str, out: Callable[[str], 
             else:
                 out(event.message)
 
-    WelearnSession(http, sink).login(username, password)
+    WelearnSession(HttpClient(http.raw, timeout=http.timeout), sink).login(username, password)
 
 
 def _parse_range(text: str, low: int, high: int) -> Optional[RangeParam]:
@@ -90,6 +90,31 @@ def _print_errors(out: Callable[[str], None], summary: SummaryEvent) -> None:
     )
 
 
+def _print_accuracy_summary(out: Callable[[str], None], summary: SummaryEvent) -> None:
+    out("-" * 51)
+    out(
+        "\n"
+        "    ***************************************************\n"
+        "    全部完成!!\n"
+        "\n"
+        "    总计:\n"
+        "    方式1: %d 成功, %d 失败\n"
+        "    方式2: %d 成功, %d 失败\n"
+        "\n"
+        "    https://github.com/Avenshy/WELearnToSleep\n"
+        "    本软件遵守GPLv3协议，且免费、开源，禁止售卖!\n"
+        "    本软件遵守GPLv3协议，且免费、开源，禁止售卖!\n"
+        "    本软件遵守GPLv3协议，且免费、开源，禁止售卖!\n"
+        "    **********  Created By Avenshy & SSmJaE  **********"
+        % (
+            summary.way1_succeeded,
+            summary.way1_failed,
+            summary.way2_succeeded,
+            summary.way2_failed,
+        )
+    )
+
+
 async def _heartbeat(
     expected: int, write: Callable[[str], None], sleep
 ) -> None:
@@ -111,7 +136,7 @@ def run_time_cli(
     write: Optional[Callable[[str], None]] = None,
 ) -> int:
     """旧版「学习时长」交互的 core 适配入口。"""
-    http = http or HttpClient(create_session())
+    http = http or HttpClient(create_session(), retry_attempts=2)
     write = write or sys.stdout.write
     try:
         username = ask("请输入用户名=>")
@@ -219,7 +244,7 @@ def run_accuracy_cli(
     http: Optional[HttpClient] = None,
 ) -> int:
     """旧版「正确率」交互的 core 适配入口（单次执行，不回到选课处）。"""
-    http = http or HttpClient(create_session())
+    http = http or HttpClient(create_session(), retry_attempts=2)
     try:
         username = ask("请输入用户名=>")
         password = ask("请输入密码=>")
@@ -302,28 +327,7 @@ def run_accuracy_cli(
             accuracy=accuracy,
         )
         summary = run_accuracy(http, config, printer)
-        out("-" * 51)
-        out(
-            "\n"
-            "    ***************************************************\n"
-            "    全部完成!!\n"
-            "\n"
-            "    总计:\n"
-            "    方式1: %d 成功, %d 失败\n"
-            "    方式2: %d 成功, %d 失败\n"
-            "\n"
-            "    https://github.com/Avenshy/WELearnToSleep\n"
-            "    本软件遵守GPLv3协议，且免费、开源，禁止售卖!\n"
-            "    本软件遵守GPLv3协议，且免费、开源，禁止售卖!\n"
-            "    本软件遵守GPLv3协议，且免费、开源，禁止售卖!\n"
-            "    **********  Created By Avenshy & SSmJaE  **********"
-            % (
-                summary.way1_succeeded,
-                summary.way1_failed,
-                summary.way2_succeeded,
-                summary.way2_failed,
-            )
-        )
+        _print_accuracy_summary(out, summary)
         return EXIT_OK
     except CancelledError:
         out("任务已取消")
