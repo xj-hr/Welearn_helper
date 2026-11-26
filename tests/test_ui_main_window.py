@@ -5,11 +5,12 @@ from unittest.mock import patch
 
 from tests.qt_support import HAS_QT, ensure_app
 
+from app.core.contract import ChapterRecord, Summary, TaskConfig, TaskMode, TaskState
+
 if HAS_QT:
     from PySide6.QtGui import QCloseEvent
     from PySide6.QtWidgets import QMessageBox
 
-    from app.core.contract import ChapterRecord, Summary, TaskConfig, TaskMode, TaskState
     from app.main_window import MainWindow
 
 
