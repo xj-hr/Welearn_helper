@@ -48,8 +48,28 @@ _OUT_LOCK = threading.Lock()
 _COMMANDS: "queue.Queue[dict]" = queue.Queue()
 
 _session = None
+_session_guard = None
 _login_user = ""
 _courses: list[dict] = []
+
+
+class _TimeoutSession:
+    """为 legacy 脚本的 session 注入默认请求超时。"""
+
+    def __init__(self, session, timeout: float = DEFAULT_TIMEOUT_SECONDS) -> None:
+        self._session = session
+        self._timeout = timeout
+
+    def __getattr__(self, name):
+        return getattr(self._session, name)
+
+    def get(self, url, **kwargs):
+        kwargs.setdefault("timeout", self._timeout)
+        return self._session.get(url, **kwargs)
+
+    def post(self, url, **kwargs):
+        kwargs.setdefault("timeout", self._timeout)
+        return self._session.post(url, **kwargs)
 
 
 class _Control:
@@ -184,7 +204,7 @@ def _validate_config(raw) -> dict | None:
 
 
 def _ensure_login(username: str, password: str, force: bool = False) -> None:
-    global _session, _login_user
+    global _session, _session_guard, _login_user
 
     if _session is not None and _login_user == username and not force:
         return
@@ -213,15 +233,16 @@ def _ensure_login(username: str, password: str, force: bool = False) -> None:
         _exit(EXIT_PLATFORM)
 
     _session = core_session.raw
-    welearn_time.session = _session
+    _session_guard = _TimeoutSession(_session)
+    welearn_time.session = _session_guard
     _login_user = username
-    welearn_accuracy.session = _session
+    welearn_accuracy.session = _session_guard
 
 
 def _load_courses() -> list[dict]:
     global _courses
 
-    response = _session.get(
+    response = _session_guard.get(
         "https://welearn.sflep.com/ajax/authCourse.aspx?action=gmc",
         headers={"Referer": "https://welearn.sflep.com/2019/student/index.aspx"},
     )
@@ -512,8 +533,8 @@ def _run_accuracy(config: dict) -> int:
 
     parser = AccuracyParser()
     stream = _ScriptStream("正确率", parser)
-    welearn_accuracy.session = _session
-    welearn_accuracy.login = lambda user, password: _session  # 复用已登录会话
+    welearn_accuracy.session = _session_guard
+    welearn_accuracy.login = lambda user, password: _session_guard  # 复用已登录会话
     welearn_accuracy.ask = _AccuracyAnswers(config, index)
 
     _emit("state", state="running")
@@ -651,10 +672,11 @@ def _watchdog() -> None:
             continue
         if time.monotonic() - CONTROL.last_event > 30:
             CONTROL.stalled = True
+            CONTROL.stop = True
             _emit(
                 "error",
                 code="NETWORK_ERROR",
-                message="超过 30 秒未收到自动化脚本事件，网络可能中断",
+                message="超过 30 秒未收到自动化脚本事件，已请求停止",
                 retryable=True,
             )
 

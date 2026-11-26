@@ -1,7 +1,7 @@
 # 缺陷追踪
 
 更新：2026-11-26
-代码基线：`af92116`（D1）+ 工作区 D2 改动
+代码基线：`7d76727`（D2）+ 工作区 D3 改动
 关联文档：交接快照见 `README.md`；工作规则见 `AGENTS.md`
 
 ## 状态定义
@@ -29,7 +29,7 @@
 | D0 | P0 | 登录密文时间戳取整错误，服务端返回 `code=-1, msg="请求参数无效"` | `core/http.py:38`（修复前）；`legacy/welearn_time.py:52`；`legacy/welearn_accuracy.py:30` | 已确认修复 |
 | D1 | P1 | GUI 关闭时线程与请求竞态：2 秒后强关 session，worker 可能仍在运行 | `ui/app/core/core_runner.py:300-343`、`:62-63`；`ui/app/main_window.py:424-440` | 已确认修复 |
 | D2 | P1 | 会话复用仅比对用户名，Cookie 失效后不会自动重登 | `ui/app/core/core_runner.py:116-142`、`:151-200`；`ui_sidecar.py:186-190`、`:241-248` | 已确认修复 |
-| D3 | P1 | sidecar 课程与章节请求绕过 `HttpClient` 超时，可无限挂起；看门狗只报错不中断 | `ui_sidecar.py:224-227`、`:445-458`、`:608-620` | 待修 |
+| D3 | P1 | sidecar 课程与章节请求绕过 `HttpClient` 超时，可无限挂起；看门狗只报错不中断 | `ui_sidecar.py:56-70`、`:236-245`、`:536`、`:668-681` | 已确认修复 |
 | D4 | P1 | 正确率成功判定用方式1（`setscoinfo`），与文档要求的方式2（`savescoinfo`）不一致，且丢失分项统计 | `core/tasks/accuracy.py:95-123`、`:209-213`；`docs/core-api-design.md:304`；`legacy/welearn_accuracy.py:215-240` | 已确认修复 |
 | D5 | P1 | CLI 输出未对齐：心跳行缺失、单单元结束提示缺失、正确率汇总格式不同 | `legacy/welearn_time.py:347-352`、`:387`、`:393-400`；`core/cli.py:93-108`、`:181-205`、`:299-319`；`docs/core-api-design.md:403` | 已确认修复 |
 | D6 | P2 | sidecar 停止正确率任务使用 `os._exit` 强退，跳过清理与后续事件 | `ui_sidecar.py:580-585` | 待修 |
@@ -40,9 +40,9 @@
 | D11 | P3 | 异步流程内调用同步 HTTP，`concurrency=0` 为名义并发且阻塞事件循环 | `core/tasks/duration.py:68-73` | 待修 |
 | D12 | P3 | 取消仅在章节每秒循环与章节间检查，请求阻塞期间不可中断 | `core/tasks/duration.py:129-131`；`core/tasks/accuracy.py:186` | 待修 |
 | D13 | P3 | `_terminal_seen` 跨线程读写无同步（代码分析，未复现） | `ui/app/core/core_runner.py:78`、`:199-201` | 待修（未复现） |
-| D14 | P3 | 文档漂移：测试数仍写 95（实际 103），`core/cli.py` 注释称入口未切换 | `AGENTS.md:75`；`docs/core-api-design.md:400`；`core/cli.py:1-5` | 待修 |
+| D14 | P3 | 文档漂移：测试数仍写 95（实际 105），`core/cli.py` 注释称入口未切换 | `AGENTS.md:75`；`docs/core-api-design.md:400`；`core/cli.py:1-5` | 待修 |
 | D15 | P3 | `requirement.txt` 含无用依赖：`typing`（标准库，PyPI 包已弃用）、`bs4`（全仓库无引用） | `requirement.txt:3-4` | 待修 |
-| D16 | P3 | 测试缺口：`tests/` 无 `ui_sidecar` 协议用例，CLI 输出无黄金文件对比 | `tests/` 文件清单 | 待修 |
+| D16 | P3 | 测试缺口：`tests/` 无 `ui_sidecar` 协议用例（仅超时包装用例），CLI 输出无黄金文件对比 | `tests/` 文件清单 | 待修 |
 | D17 | P3 | 正确率章节行格式与旧版不同：`detail` 不含正确率数值，旧版为 `正确率:100%  方式1:成功!!!  方式2:成功!!!` | `core/tasks/accuracy.py:114-123`；`core/cli.py:285-287`；`legacy/welearn_accuracy.py:214-240` | 待修 |
 
 ## 已修复确认记录
@@ -176,3 +176,28 @@ UI_COMPILE_OK
 ```
 
 结论：D2 已确认修复。
+
+### D3 sidecar 请求超时与看门狗
+
+| 项 | 内容 |
+|---|---|
+| 根因 | `_load_courses` 与 legacy 脚本直接调用 `session.get/post`，未传超时；看门狗超时后只发 `error` 事件，不请求停止 |
+| 修复 | 新增 `_TimeoutSession`（`ui_sidecar.py:56-70`）为 legacy 会话注入 15 秒默认超时；登录后同时挂到 `welearn_time.session` 与 `welearn_accuracy.session`（`:236-239`）；`_load_courses`（`:245`）与正确率路径（`:536`）统一走该包装；看门狗超时后置 `CONTROL.stop=True` 并提示「已请求停止」（`:668-681`） |
+| 测试 | `tests/test_ui_sidecar.py:23-42`（默认超时注入、显式超时保留） |
+| 限制 | 正确率 legacy 流程无协作式停止点，看门狗置 stop 后仍依赖单请求 15 秒超时收尾；sidecar 协议级回归未覆盖（D16） |
+
+确认证据（2026-11-26，WSL）：
+
+```text
+$ python3 -m unittest discover -s tests -t .
+Ran 105 tests in 3.071s
+OK
+
+$ python3 <py39 语法检查>
+PY39_SYNTAX_OK
+
+$ python3 -m compileall -q ui ui_sidecar.py
+UI_COMPILE_OK
+```
+
+结论：D3 已确认修复。
