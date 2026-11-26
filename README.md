@@ -16,14 +16,14 @@ WeLearn 平台（上海外语教育出版社）课程辅助工具，提供 CLI �
 |---|---|
 | 更新日期 | 2026-11-27 |
 | 分支 | `main` |
-| 最新提交 | `138924f docs: 同步按类型执行记录、D21-D23 与交接快照` |
-| 最新代码提交 | `16adec2 feat: 按任务类型记录执行状态并修复 GUI 与登录问题（D21-D23）` |
+| 最新提交 | `a64e379 feat: 支持发布包可选代码签名` |
+| 最新代码提交 | `a64e379 feat: 支持发布包可选代码签名` |
 | 同步状态 | 已推送至 `fork/main`（`xj-hr/Welearn_helper`）；`origin/main` 因账号 `xj-hr` 无写权限（403）未同步 |
-| 工作区 | 有未提交改动（`assets/`、`tools/build_gui_release.ps1`、`release/`、`requirement.txt`、`README.md`、`AGENTS.md`、`.gitignore`） |
+| 工作区 | 干净 |
 | 测试 | 195 个通过（1 个真实冒烟默认跳过，WSL Python 3.12.3）；Python 3.9 容器 195 个通过（50 个 UI 用例跳过）；CI run `45813138898` 成功；GUI exe 深色模式模拟与窗口截图验证通过 |
 | 阶段 | 阶段 2 W1–W6 完成；D0–D23 全部确认修复；23 条限制无待优化项（已解决 18、已缓解 3、已接受 2） |
-| 当前阻塞 | 发布前需提交构建材料并打 `v0.4.0` tag；干净 Windows 机器验证未执行 |
-| 下一步 | 在无 Python 的干净 Windows 环境执行发布验证清单，完成后提交并打 tag |
+| 当前阻塞 | 无代码签名证书，发布产物仍为 `NotSigned`；干净 Windows 机器验证未执行 |
+| 下一步 | 获取代码签名证书后重建并签名；完成干净机验证后打 `v0.4.0` tag |
 
 ## 快速开始
 
@@ -125,6 +125,7 @@ powershell -ExecutionPolicy Bypass -File tools/build_gui_release.ps1 `
 
 | 日期 | 内容 |
 |---|---|
+| 2026-11-27 | 接入可选代码签名：`tools/build_gui_release.ps1` 支持 `-PfxPath`（密码仅从 `WELEARN_PFX_PASSWORD` 读取）与 `-CertThumbprint`，签名后校验 `Valid`，无凭据时输出 `sign: skipped`；当前无证书，产物仍为 `NotSigned`；README/AGENTS 补充签名命令与 SmartScreen 限制 |
 | 2026-11-27 | 新增 GUI 发布封装：设计并嵌入「手账 + 朱印对勾」图标（`assets/app.ico`，16–256 共 7 尺寸），补充 Windows 版本资源 0.4.0 与发布构建脚本 `tools/build_gui_release.ps1`，产物 `release/WelearnHelper-GUI-0.4.0-win64/`（54,519,818 字节，SHA256 `C1902B78…4E07A`）；锁定 `tls_client==1.0.1` 避免构建漂移；生成使用说明、CHANGELOG、GPLv3 与源码说明并打包 ZIP |
 | 2026-11-27 | 新增按任务类型的执行记录（`core/history.py` → `history.json`，按账号/课程/单元/类型隔离）：章节显示「本类型已执行」，跳过判定与勾选按类型独立，切换类型恢复上次选择，摘要新增「上次执行」，队列项显示对应类型上次结果；`ChapterEvent` 增加 `chapter_id/executed`，正确率任务中平台已完成章节不计入执行记录。195 项测试通过；重新打包 `WelearnHelper-GUI.exe`（56,764,624 字节，SHA256 `3DD57C6A…C7B157`） |
 | 2026-11-27 | 修复全部章节已完成时「全选」无响应（D23）：「跳过已完成章节」会将条目全部置灰，现全选检测到无可用项时自动关闭该过滤并完成全选，摘要同步更新。新增 1 项用例（185 项通过）；重新打包 `WelearnHelper-GUI.exe`（56,753,282 字节，SHA256 `1A727A4A…97D812`） |
