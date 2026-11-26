@@ -33,6 +33,7 @@ class CoreRunnerTest(unittest.TestCase):
 
     def setUp(self):
         self.runner = None
+        self.session = None
         self.finished = []
         self.courses = []
         self.units = []
@@ -40,6 +41,7 @@ class CoreRunnerTest(unittest.TestCase):
         self.summaries = []
         self.states = []
         self.prep_errors = []
+        self.logs = []
 
     def tearDown(self):
         if self.runner is not None:
@@ -65,6 +67,7 @@ class CoreRunnerTest(unittest.TestCase):
 
     def _make_runner(self, responses):
         session = RecordingHttp(responses)
+        self.session = session
         runner = CoreRunner(session_factory=lambda: session, sleep=fast_sleep)
         runner.courses_ready.connect(self.courses.append)
         runner.units_ready.connect(self.units.append)
@@ -73,6 +76,9 @@ class CoreRunnerTest(unittest.TestCase):
         runner.summary_ready.connect(self.summaries.append)
         runner.state_changed.connect(self.states.append)
         runner.finished.connect(self.finished.append)
+        runner.log_emitted.connect(
+            lambda level, source, message: self.logs.append((level, source, message))
+        )
         self.runner = runner
         return runner
 
@@ -150,6 +156,23 @@ class CoreRunnerTest(unittest.TestCase):
         self.assertTrue(self._wait(lambda: len(self.finished) >= 1))
         self.assertEqual(self.prep_errors[-1][0], "LOGIN_FAILED")
         self.assertEqual(self.finished[-1], 3)
+
+    def test_relogin_when_session_expired(self):
+        responses = (
+            self._login_responses()
+            + [FakeResponse(text="<html>login</html>")]
+            + self._login_responses()
+            + [FakeResponse(payload={"clist": [{"cid": 295, "name": "课程", "per": 25}]})]
+        )
+        runner = self._make_runner(responses)
+
+        runner.prepare("u", "p")
+
+        self.assertTrue(self._wait(lambda: len(self.finished) >= 1))
+        self.assertEqual(self.courses[0][0]["id"], "295")
+        login_posts = [call for call in self.session.calls if call["method"] == "POST"]
+        self.assertEqual(len(login_posts), 2)
+        self.assertTrue(any("重新登录" in message for _, _, message in self.logs))
 
     def test_shutdown_closes_idle_session(self):
         session = _ClosableSession()

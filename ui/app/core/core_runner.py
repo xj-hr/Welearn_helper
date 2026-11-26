@@ -20,7 +20,7 @@ from core.auth import WelearnSession  # noqa: E402
 from core.cancel import CancelToken, PauseGate  # noqa: E402
 from core.config import TaskConfig  # noqa: E402
 from core.course import list_courses, list_units, load_meta  # noqa: E402
-from core.errors import AuthError, CancelledError, WelearnError  # noqa: E402
+from core.errors import AuthError, CancelledError, PlatformChangedError, WelearnError  # noqa: E402
 from core.events import (  # noqa: E402
     LIFECYCLE_CANCELLED,
     LIFECYCLE_COMPLETED,
@@ -29,6 +29,7 @@ from core.events import (  # noqa: E402
     LIFECYCLE_PAUSING,
     LIFECYCLE_RUNNING,
     LIFECYCLE_STARTED,
+    LOG_WARNING,
     ChapterEvent,
     LifecycleEvent,
     LogEvent,
@@ -110,11 +111,35 @@ class _RunnerWorker(QThread):
         if runner._session is not None and runner._login_user and runner._login_user != runner._username:
             runner._session = runner._session_factory()
             http = HttpClient(runner._session)
+        return self._login(http)
+
+    def _login(self, http: HttpClient) -> HttpClient:
+        runner = self.runner
         session = WelearnSession(http, self._event_sink)
         session.login(runner._username, runner._password)
         runner._session = session.raw
         runner._login_user = runner._username
         return http
+
+    def _relogin(self) -> HttpClient:
+        runner = self.runner
+        runner._session = runner._session_factory()
+        return self._login(HttpClient(runner._session))
+
+    def _with_relogin(self, http: HttpClient, action):
+        """首个业务请求遇到会话失效时强制重登并重试一次。"""
+        try:
+            return http, action(http)
+        except PlatformChangedError:
+            self._event_sink(
+                LogEvent(
+                    level=LOG_WARNING,
+                    source="登录",
+                    message="登录状态已失效，正在重新登录",
+                )
+            )
+            http = self._relogin()
+            return http, action(http)
 
     # ---- 线程主体 ----
 
@@ -124,7 +149,7 @@ class _RunnerWorker(QThread):
             http = self._ensure_login(http)
 
             if self.mode == "courses":
-                courses = list_courses(http)
+                http, courses = self._with_relogin(http, list_courses)
                 self.runner.courses_ready.emit(
                     [
                         {"id": course.id, "name": course.name, "percent": course.percent}
@@ -132,7 +157,9 @@ class _RunnerWorker(QThread):
                     ]
                 )
             elif self.mode == "units":
-                meta = load_meta(http, self.config.course_id)
+                http, meta = self._with_relogin(
+                    http, lambda candidate: load_meta(candidate, self.config.course_id)
+                )
                 units = list_units(http, meta)
                 self.runner.units_ready.emit(
                     [
@@ -147,7 +174,9 @@ class _RunnerWorker(QThread):
                 )
             elif self.mode == "time":
                 core_config = self._core_config()
-                meta = load_meta(http, core_config.course_id)
+                http, meta = self._with_relogin(
+                    http, lambda candidate: load_meta(candidate, core_config.course_id)
+                )
                 asyncio.run(
                     run_duration(
                         http,
@@ -162,6 +191,7 @@ class _RunnerWorker(QThread):
                 )
             elif self.mode == "accuracy":
                 core_config = self._core_config()
+                http, _ = self._with_relogin(http, list_courses)
                 run_accuracy(
                     http,
                     core_config,

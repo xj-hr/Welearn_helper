@@ -183,10 +183,10 @@ def _validate_config(raw) -> dict | None:
     }
 
 
-def _ensure_login(username: str, password: str) -> None:
+def _ensure_login(username: str, password: str, force: bool = False) -> None:
     global _session, _login_user
 
-    if _session is not None and _login_user == username:
+    if _session is not None and _login_user == username and not force:
         return
 
     if _session is not None:
@@ -238,6 +238,16 @@ def _load_courses() -> list[dict]:
     return _courses
 
 
+def _load_courses_with_relogin(username: str, password: str) -> list[dict]:
+    """课程列表失败时按会话失效处理，强制重登后重试一次。"""
+    try:
+        return _load_courses()
+    except Exception:
+        _log("登录状态可能已失效，正在重新登录", "登录", "warning")
+        _ensure_login(username, password, force=True)
+        return _load_courses()
+
+
 def _course_index(course_id: str) -> int:
     for index, course in enumerate(_courses, start=1):
         if course["id"] == course_id:
@@ -272,7 +282,7 @@ def _handle_prepare(command: dict) -> None:
         _emit("error", code="CONFIG_INVALID", message="请先填写用户名与密码", retryable=False)
         return
     _ensure_login(username, password)
-    _load_courses()
+    _load_courses_with_relogin(username, password)
 
 
 def _handle_units(command: dict) -> None:
@@ -563,7 +573,7 @@ def _handle_start(command: dict) -> None:
         if not _courses or _course_index(config["course_id"]) < 0:
             # 新进程或课程已变化时补拉一次列表
             try:
-                _load_courses()
+                _load_courses_with_relogin(config["username"], config["password"])
             except Exception as exc:
                 _emit("error", code="NETWORK_ERROR", message=f"获取课程列表失败：{exc}", retryable=True)
                 _emit("state", state="failed")
