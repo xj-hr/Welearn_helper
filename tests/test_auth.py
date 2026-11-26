@@ -128,6 +128,34 @@ class LoginTest(unittest.TestCase):
         with self.assertRaises(PlatformChangedError):
             session.login("u123", "p123")
 
+    def test_prelogin_param_order_independent(self):
+        location = (
+            "https://sso.sflep.com/idsvr/connect/authorize?client_id=welearn_web"
+            "&state=STATE&code_challenge=CHALLENGE&x=1"
+        )
+        session, http, _ = build_session(
+            [
+                FakeResponse(headers={"Location": location}),
+                FakeResponse(payload={"code": 0, "data": "/next"}),
+                FakeResponse(status_code=200),
+            ]
+        )
+        session.login("u123", "p123")
+
+        form = http.raw.calls[1]["data"]
+        self.assertIn("code_challenge=CHALLENGE", form["rturl"])
+        self.assertIn("state=STATE", form["rturl"])
+
+    def test_prelogin_missing_params(self):
+        location = (
+            "https://sso.sflep.com/idsvr/connect/authorize"
+            "?client_id=welearn_web&code_challenge=CHALLENGE"
+        )
+        session, http, _ = build_session([FakeResponse(headers={"Location": location})])
+        with self.assertRaises(PlatformChangedError):
+            session.login("u123", "p123")
+        self.assertEqual(len(http.raw.calls), 1)
+
     def test_invalid_json(self):
         session, _, _ = build_session(
             [

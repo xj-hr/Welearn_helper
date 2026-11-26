@@ -107,12 +107,15 @@ class WelearnSession:
             if not location:
                 raise PlatformChangedError("预登录未返回跳转地址")
 
-            parts = location.split("&")
-            try:
-                code_challenge = parts[4].split("=")[1]
-                state = parts[6].split("=")[1]
-            except IndexError as exc:
-                raise PlatformChangedError("预登录跳转参数格式变化") from exc
+            params = {}
+            for part in location.split("&"):
+                key, _, value = part.partition("=")
+                if value:
+                    params.setdefault(key, value)
+            code_challenge = params.get("code_challenge", "")
+            state = params.get("state", "")
+            if not code_challenge or not state:
+                raise PlatformChangedError("预登录跳转参数缺失")
 
             rturl = (
                 "/connect/authorize/callback?client_id=welearn_web"

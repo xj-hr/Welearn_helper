@@ -1,7 +1,7 @@
 # 缺陷追踪
 
 更新：2026-11-26
-代码基线：`f07c205`（D7）+ 工作区 D8 改动
+代码基线：`f2b897f`（D8）+ 工作区 D9 改动
 关联文档：交接快照见 `README.md`；工作规则见 `AGENTS.md`
 
 ## 状态定义
@@ -35,12 +35,12 @@
 | D6 | P2 | sidecar 停止正确率任务使用 `os._exit` 强退，跳过清理与后续事件 | `ui_sidecar.py:74-88`、`:107`、`:555-576`、`:589-599`、`:665-673` | 已确认修复 |
 | D7 | P2 | 课程序号输入 0 时 `courses[-1]` 选中最后一门课程 | `core/cli.py:126-134`、`:236-244` | 已确认修复 |
 | D8 | P2 | 登录重定向未解析相对 `Location`（当前平台返回绝对地址，未触发） | `core/auth.py:168-186` | 已确认修复 |
-| D9 | P2 | prelogin 跳转参数按 `split("&")[4]/[6]` 位置硬编码 | `core/auth.py:109-114` | 待修 |
+| D9 | P2 | prelogin 跳转参数按 `split("&")[4]/[6]` 位置硬编码 | `core/auth.py:110-118` | 已确认修复 |
 | D10 | P2 | 仅登录有退避重试，课程与章节请求无重试 | `core/http.py:45-72`；`core/auth.py:79-98` | 待修 |
 | D11 | P3 | 异步流程内调用同步 HTTP，`concurrency=0` 为名义并发且阻塞事件循环 | `core/tasks/duration.py:68-73` | 待修 |
 | D12 | P3 | 取消仅在章节每秒循环与章节间检查，请求阻塞期间不可中断 | `core/cancel.py:63-79`；`core/tasks/duration.py:68-144`；`core/tasks/accuracy.py:73-100` | 已确认修复 |
 | D13 | P3 | `_terminal_seen` 跨线程读写无同步（代码分析，未复现） | `ui/app/core/core_runner.py:78`、`:199-201` | 待修（未复现） |
-| D14 | P3 | 文档漂移：测试数仍写 95（实际 114），`core/cli.py` 注释称入口未切换 | `AGENTS.md:75`；`docs/core-api-design.md:400`；`core/cli.py:1-5` | 待修 |
+| D14 | P3 | 文档漂移：测试数仍写 95（实际 116），`core/cli.py` 注释称入口未切换 | `AGENTS.md:75`；`docs/core-api-design.md:400`；`core/cli.py:1-5` | 待修 |
 | D15 | P3 | `requirement.txt` 含无用依赖：`typing`（标准库，PyPI 包已弃用）、`bs4`（全仓库无引用） | `requirement.txt:3-4` | 待修 |
 | D16 | P3 | 测试缺口：`tests/` 无 `ui_sidecar` 协议用例（仅超时包装用例），CLI 输出无黄金文件对比 | `tests/` 文件清单 | 待修 |
 | D17 | P3 | 正确率章节行格式与旧版不同：`detail` 不含正确率数值，旧版为 `正确率:100%  方式1:成功!!!  方式2:成功!!!` | `core/tasks/accuracy.py:114-123`；`core/cli.py:285-287`；`legacy/welearn_accuracy.py:214-240` | 已确认修复 |
@@ -314,3 +314,25 @@ PY39_SYNTAX_OK
 ```
 
 结论：D8 已确认修复。
+
+### D9 prelogin 参数解析
+
+| 项 | 内容 |
+|---|---|
+| 根因 | prelogin 的 `Location` 通过 `split("&")[4]`、`[6]` 按位置取 `code_challenge`/`state`，参数顺序变化或缺失即失败 |
+| 修复 | 改为按键名提取（`core/auth.py:110-118`），保留原始百分号编码；缺少任一参数时抛 `PlatformChangedError("预登录跳转参数缺失")` |
+| 说明 | 未使用 `parse_qs` 解码，避免改变 `state` 的双重编码语义 |
+| 测试 | `tests/test_auth.py:131-157`（乱序参数成功、缺少参数报错） |
+
+确认证据（2026-11-26，WSL）：
+
+```text
+$ python3 -m unittest discover -s tests -t .
+Ran 116 tests in 3.083s
+OK
+
+$ python3 <py39 语法检查>
+PY39_SYNTAX_OK
+```
+
+结论：D9 已确认修复。
