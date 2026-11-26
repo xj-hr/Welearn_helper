@@ -68,7 +68,7 @@
 
 ## 5. UI 专项约束
 
-- 阶段边界：当前为阶段 2 的 W1（core 基础与单测），已完成 `core/config、errors、events、cancel、http、auth、course` 与 `tests/`，25 个用例通过。W2 起才允许改动任务调度；旧脚本在 W5 前保持原样可回滚。
+- 阶段边界：当前为阶段 2 的 W2（时长任务 core），已完成 W1 基础模块与 `core/tasks/duration.py`，36 个 core 单测与 30 个 UI 单测通过。W3 起才允许实现正确率任务；旧脚本在 W5 前保持原样可回滚。
 - 技术栈：PySide6 原生控件 + QSS；不引入 qfluentwidgets 等组件库。
 - 解耦：`ui/` 不得 import `welearn_time` 或 `welearn_accuracy`；跨层通信只通过 `contract.py` 定义的契约。
 - 状态机：按钮显隐与表单可编辑性只由 `TaskState` 推导，禁止页面各自判断。
