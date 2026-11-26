@@ -123,7 +123,11 @@ class AccuracyCliTest(unittest.TestCase):
         def fake_run(http, config, emit, cancel=None):
             captured["config"] = config
             emit(ChapterEvent(name="A", status="running"))
-            emit(ChapterEvent(name="A", status="success", detail="方式1:成功 · 方式2:成功"))
+            emit(ChapterEvent(
+                name="A",
+                status="success",
+                detail="正确率:100%  方式1:成功!!!  方式2:成功!!!",
+            ))
             emit(ChapterEvent(name="B", status="skipped", detail="未开放"))
             return SummaryEvent(
                 succeeded=1, way1_succeeded=1, way2_succeeded=1
@@ -143,7 +147,7 @@ class AccuracyCliTest(unittest.TestCase):
         self.assertEqual(captured["config"].accuracy.minimum, 95)
         text = "\n".join(self.lines)
         self.assertIn("[即将完成]    A", text)
-        self.assertIn(">>>>>>>>>>>>>>方式1:成功", text)
+        self.assertIn(">>>>>>>>>>>>>>正确率:100%  方式1:成功!!!  方式2:成功!!!", text)
         self.assertIn("[!!跳过!!]    B", text)
         self.assertIn("-" * 51, text)
         self.assertIn("全部完成!!", text)

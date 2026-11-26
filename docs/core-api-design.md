@@ -301,7 +301,7 @@ def run_accuracy(
 4. 章节提交固定三次 `POST`：`startsco160928` → `setscoinfo` → `savescoinfo160928`，请求体模板保持原字符串。
 5. 每章开始前检查取消令牌；不支持暂停。
 
-统计口径：方式1（`setscoinfo`）与方式2（`savescoinfo`）均返回 `"ret":0` 才计章节成功；`SummaryEvent` 以 `succeeded/failed` 汇总章节结果，并以 `way1_succeeded/way1_failed/way2_succeeded/way2_failed` 保留分项计数；章节事件 `detail` 同时记录两种方式结果。
+统计口径：方式1（`setscoinfo`）与方式2（`savescoinfo`）均返回 `"ret":0` 才计章节成功；`SummaryEvent` 以 `succeeded/failed` 汇总章节结果，并以 `way1_succeeded/way1_failed/way2_succeeded/way2_failed` 保留分项计数；章节事件 `detail` 记录正确率数值与两种方式结果，格式对齐旧版。
 
 ---
 

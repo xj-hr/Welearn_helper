@@ -174,6 +174,7 @@ class AccuracyRunTest(unittest.TestCase):
         self.assertEqual(summary.way2_succeeded, 1)
         chapter_events = [event for event in self.events.events if isinstance(event, ChapterEvent)]
         self.assertEqual(chapter_events[-1].status, "failed")
+        self.assertIn("正确率:100%", chapter_events[-1].detail)
         self.assertIn("方式1:失败", chapter_events[-1].detail)
         self.assertIn("方式2:成功", chapter_events[-1].detail)
 
@@ -195,6 +196,7 @@ class AccuracyRunTest(unittest.TestCase):
         self.assertEqual(summary.way2_failed, 1)
         chapter_events = [event for event in self.events.events if isinstance(event, ChapterEvent)]
         self.assertEqual(chapter_events[-1].status, "failed")
+        self.assertIn("正确率:100%", chapter_events[-1].detail)
         self.assertIn("方式1:成功", chapter_events[-1].detail)
         self.assertIn("方式2:失败", chapter_events[-1].detail)
 

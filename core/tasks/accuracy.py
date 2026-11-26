@@ -116,8 +116,8 @@ def _submit_chapter(
         ChapterEvent(
             name=chapter.location or chapter.id,
             status=status,
-            detail="方式1:%s · 方式2:%s"
-            % ("成功" if way1_ok else "失败", "成功" if way2_ok else "失败"),
+            detail="正确率:%3s%%  方式1:%s!!!  方式2:%s!!!"
+            % (crate, "成功" if way1_ok else "失败", "成功" if way2_ok else "失败"),
         )
     )
     return way1_ok, way2_ok

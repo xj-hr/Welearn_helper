@@ -1,7 +1,7 @@
 # 缺陷追踪
 
 更新：2026-11-26
-代码基线：`003e885`（D3）+ 工作区 D6 改动
+代码基线：`cef11fa`（D6）+ 工作区 D17 改动
 关联文档：交接快照见 `README.md`；工作规则见 `AGENTS.md`
 
 ## 状态定义
@@ -43,7 +43,7 @@
 | D14 | P3 | 文档漂移：测试数仍写 95（实际 107），`core/cli.py` 注释称入口未切换 | `AGENTS.md:75`；`docs/core-api-design.md:400`；`core/cli.py:1-5` | 待修 |
 | D15 | P3 | `requirement.txt` 含无用依赖：`typing`（标准库，PyPI 包已弃用）、`bs4`（全仓库无引用） | `requirement.txt:3-4` | 待修 |
 | D16 | P3 | 测试缺口：`tests/` 无 `ui_sidecar` 协议用例（仅超时包装用例），CLI 输出无黄金文件对比 | `tests/` 文件清单 | 待修 |
-| D17 | P3 | 正确率章节行格式与旧版不同：`detail` 不含正确率数值，旧版为 `正确率:100%  方式1:成功!!!  方式2:成功!!!` | `core/tasks/accuracy.py:114-123`；`core/cli.py:285-287`；`legacy/welearn_accuracy.py:214-240` | 待修 |
+| D17 | P3 | 正确率章节行格式与旧版不同：`detail` 不含正确率数值，旧版为 `正确率:100%  方式1:成功!!!  方式2:成功!!!` | `core/tasks/accuracy.py:114-123`；`core/cli.py:285-287`；`legacy/welearn_accuracy.py:214-240` | 已确认修复 |
 
 ## 已修复确认记录
 
@@ -226,3 +226,25 @@ UI_COMPILE_OK
 ```
 
 结论：D6 已确认修复。
+
+### D17 正确率章节行格式
+
+| 项 | 内容 |
+|---|---|
+| 根因 | `_submit_chapter` 的 `detail` 只记录两种方式结果，未包含正确率数值，CLI 无法复刻旧版章节行 |
+| 修复 | `detail` 改为 `正确率:%3s%%  方式1:x!!!  方式2:y!!!`（`core/tasks/accuracy.py:114-123`）；CLI 原有 `>>>>>>>>>>>>>>` 前缀不变，输出与旧版一致；GUI 章节说明列同步显示该格式 |
+| 测试 | `tests/test_accuracy.py` 两个失败分支断言含「正确率:100%」；`tests/test_cli.py` 断言完整章节行 |
+| 文档 | `docs/core-api-design.md:304` |
+
+确认证据（2026-11-26，WSL）：
+
+```text
+$ python3 -m unittest discover -s tests -t .
+Ran 107 tests in 3.094s
+OK
+
+$ python3 <py39 语法检查>
+PY39_SYNTAX_OK
+```
+
+结论：D17 已确认修复。
