@@ -171,6 +171,17 @@ class HttpClient:
 
 ### 3.6 `core/auth.py`
 
+**P0 稳定性策略（已实施）**
+
+| 项 | 值 | 说明 |
+|---|---|---|
+| 请求超时 | 15 秒 | `HttpClient` 默认值，逐请求透传 |
+| 网络错误重试 | 最多 3 次 | 退避 2/4 秒（上限 10 秒），±30% 抖动 |
+| `code == -1` 无消息 | 退避 1/2/4 秒，上限 5 次 | 兼容原有「系统繁忙」重试语义 |
+| `code == -1` 带 `msg` | 立即 `PlatformChangedError` | 例如「请求参数无效」，重试无意义 |
+| `extraCheck` 非空 | 立即 `PlatformChangedError` | 需要验证码等人工介入 |
+| `code == 1` | 立即 `AuthError` | 账号或密码错误，不重试 |
+
 ```python
 class WelearnSession:
     def __init__(self, http: HttpClient) -> None: ...

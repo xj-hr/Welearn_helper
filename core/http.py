@@ -16,6 +16,7 @@ PRELOGIN_URL = (
 )
 LOGIN_URL = "https://sso.sflep.com/idsvr/account/login"
 REDIRECT_STATUS = (301, 302, 303, 307, 308)
+DEFAULT_TIMEOUT_SECONDS = 15.0
 
 
 def create_session() -> tls_client.Session:
@@ -42,22 +43,29 @@ def generate_cipher_text(password: str) -> Tuple[str, int]:
 
 
 class HttpClient:
-    """薄封装：所有请求异常统一转换为 NetworkError。"""
+    """薄封装：统一超时并将所有请求异常转换为 NetworkError。"""
 
-    def __init__(self, session: Any) -> None:
+    def __init__(self, session: Any, timeout: float = DEFAULT_TIMEOUT_SECONDS) -> None:
         self._session = session
+        self._timeout = timeout
 
     @property
     def raw(self) -> Any:
         return self._session
 
+    @property
+    def timeout(self) -> float:
+        return self._timeout
+
     def get(self, url: str, **kwargs: Any) -> Any:
+        kwargs.setdefault("timeout", self._timeout)
         try:
             return self._session.get(url, **kwargs)
         except Exception as exc:
             raise NetworkError("GET %s 失败：%s" % (url, exc)) from exc
 
     def post(self, url: str, **kwargs: Any) -> Any:
+        kwargs.setdefault("timeout", self._timeout)
         try:
             return self._session.post(url, **kwargs)
         except Exception as exc:

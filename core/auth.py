@@ -1,25 +1,105 @@
-"""登录：单次会话，失败以异常表达。"""
+"""登录：单次会话，失败以异常表达。
+
+P0 稳定性策略：
+- 请求显式超时（由 HttpClient 提供）；
+- 网络错误有界重试，指数退避 + 抖动；
+- 服务端返回 ``code == -1`` 时退避重试，而不是紧循环；
+- 账号或密码错误（``code == 1``）不重试。
+"""
 
 from __future__ import annotations
 
+import random
+import time
+from dataclasses import dataclass
 from typing import Any, Optional
 
-from .errors import AuthError, PlatformChangedError
-from .events import EventSink, LOG_DEBUG, LOG_INFO, LOG_SUCCESS, LogEvent, noop_sink
+from .errors import AuthError, NetworkError, PlatformChangedError
+from .events import (
+    LOG_DEBUG,
+    LOG_INFO,
+    LOG_SUCCESS,
+    LOG_WARNING,
+    EventSink,
+    LogEvent,
+    noop_sink,
+)
 from .http import LOGIN_URL, PRELOGIN_URL, REDIRECT_STATUS, HttpClient, generate_cipher_text
 
 
+@dataclass(frozen=True)
+class LoginPolicy:
+    attempts: int = 3
+    base_delay: float = 2.0
+    max_delay: float = 10.0
+    jitter_ratio: float = 0.3
+    code_retry_limit: int = 5
+    code_base_delay: float = 1.0
+    code_max_delay: float = 4.0
+
+    def retry_delay(self, attempt: int, rng: random.Random) -> float:
+        raw = min(self.max_delay, self.base_delay * (2 ** (attempt - 1)))
+        return _apply_jitter(raw, self.jitter_ratio, rng)
+
+    def code_delay(self, attempt: int, rng: random.Random) -> float:
+        raw = min(self.code_max_delay, self.code_base_delay * (2 ** (attempt - 1)))
+        return _apply_jitter(raw, self.jitter_ratio, rng)
+
+
+def _apply_jitter(value: float, ratio: float, rng: random.Random) -> float:
+    if ratio <= 0:
+        return max(0.0, value)
+    return max(0.0, value * (1.0 + rng.uniform(-ratio, ratio)))
+
+
 class WelearnSession:
-    def __init__(self, http: HttpClient, emit: Optional[EventSink] = None) -> None:
+    def __init__(
+        self,
+        http: HttpClient,
+        emit: Optional[EventSink] = None,
+        policy: Optional[LoginPolicy] = None,
+        *,
+        sleep=time.sleep,
+        rng: Optional[random.Random] = None,
+    ) -> None:
         self._http = http
         self._emit = emit or noop_sink
+        self._policy = policy or LoginPolicy()
+        self._sleep = sleep
+        self._rng = rng or random.Random()
 
     @property
     def raw(self) -> Any:
         return self._http.raw
 
+    @property
+    def policy(self) -> LoginPolicy:
+        return self._policy
+
     def login(self, username: str, password: str) -> None:
+        """登录；网络错误按策略重试，认证错误立即抛出。"""
+        last_error: Optional[NetworkError] = None
+        for attempt in range(1, self._policy.attempts + 1):
+            try:
+                self._login_once(username, password)
+                return
+            except NetworkError as exc:
+                last_error = exc
+                if not exc.retryable or attempt >= self._policy.attempts:
+                    break
+                delay = self._policy.retry_delay(attempt, self._rng)
+                self._log(
+                    LOG_WARNING,
+                    "网络异常，%.1f 秒后重试（%d/%d）：%s"
+                    % (delay, attempt, self._policy.attempts, exc.message),
+                )
+                self._sleep(delay)
+        if last_error is not None:
+            raise last_error
+
+    def _login_once(self, username: str, password: str) -> None:
         """复刻脚本登录流程：prelogin → SSO 登录 → 跟随重定向。"""
+        code_retries = 0
         while True:
             response = self._http.get(PRELOGIN_URL)
             location = response.headers.get("Location")
@@ -61,6 +141,25 @@ class WelearnSession:
 
                 code = payload.get("code", -1)
                 if code == -1:
+                    extra_check = payload.get("extraCheck")
+                    message = str(payload.get("msg") or "").strip()
+                    if extra_check is not None:
+                        raise PlatformChangedError("登录需要额外验证，请稍后重试")
+                    if message:
+                        raise PlatformChangedError("登录接口返回：%s" % message)
+                    code_retries += 1
+                    if code_retries > self._policy.code_retry_limit:
+                        raise NetworkError(
+                            "登录接口连续返回 code=-1，已停止重试",
+                            retryable=False,
+                        )
+                    delay = self._policy.code_delay(code_retries, self._rng)
+                    self._log(
+                        LOG_WARNING,
+                        "登录接口返回 -1，%.1f 秒后重试（%d/%d）"
+                        % (delay, code_retries, self._policy.code_retry_limit),
+                    )
+                    self._sleep(delay)
                     continue
                 if code == 1:
                     raise AuthError("账号或密码错误")

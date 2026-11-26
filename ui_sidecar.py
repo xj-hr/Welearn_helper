@@ -30,6 +30,10 @@ import tls_client
 
 import welearn_accuracy
 import welearn_time
+from core.auth import WelearnSession
+from core.errors import AuthError, WelearnError
+from core.events import LogEvent
+from core.http import DEFAULT_TIMEOUT_SECONDS, HttpClient
 from ui.app.core.contract import mask_username
 from ui.app.core.output_parser import AccuracyParser, LineAssembler
 
@@ -94,10 +98,6 @@ def _log(message: str, source: str = "脚本", level: str | None = None) -> None
         else:
             level = "info"
     _emit("log", level=level, source=source, message=text)
-
-
-def _unexpected_ask(prompt: str) -> str:
-    raise RuntimeError(f"脚本出现未预期的输入请求：{prompt}")
 
 
 class _ScriptStream:
@@ -195,21 +195,28 @@ def _ensure_login(username: str, password: str) -> None:
         welearn_time.session = tls_client.Session(client_identifier="chrome_120", debug=False)
 
     _emit("log", level="info", source="登录", message=f"正在登录账号 {mask_username(username)}")
-    previous_ask = welearn_time.ask
-    welearn_time.ask = _unexpected_ask
-    try:
-        with contextlib.redirect_stdout(_ScriptStream("登录")):
-            welearn_time.login(username, password)
-    except SystemExit:
-        _emit("error", code="LOGIN_FAILED", message="账号或密码错误", retryable=False)
-        _exit(EXIT_LOGIN)
-    finally:
-        welearn_time.ask = previous_ask
 
-    _session = welearn_time.session
+    def emit_core_event(event) -> None:
+        if isinstance(event, LogEvent):
+            _emit("log", level=event.level, source=event.source, message=event.message)
+
+    try:
+        core_session = WelearnSession(
+            HttpClient(welearn_time.session, timeout=DEFAULT_TIMEOUT_SECONDS),
+            emit_core_event,
+        )
+        core_session.login(username, password)
+    except AuthError as exc:
+        _emit("error", code="LOGIN_FAILED", message=exc.message, retryable=False)
+        _exit(EXIT_LOGIN)
+    except WelearnError as exc:
+        _emit("error", code=exc.code, message=exc.message, retryable=exc.retryable)
+        _exit(EXIT_PLATFORM)
+
+    _session = core_session.raw
+    welearn_time.session = _session
     _login_user = username
     welearn_accuracy.session = _session
-    _emit("log", level="success", source="登录", message="登录成功")
 
 
 def _load_courses() -> list[dict]:

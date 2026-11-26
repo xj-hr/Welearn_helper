@@ -1,7 +1,8 @@
 import base64
+import random
 import unittest
 
-from core.auth import WelearnSession
+from core.auth import LoginPolicy, WelearnSession
 from core.errors import AuthError, NetworkError, PlatformChangedError
 from core.http import HttpClient, LOGIN_URL, PRELOGIN_URL
 
@@ -10,10 +11,17 @@ from tests.fakes import EventCollector, FakeResponse, RecordingHttp
 LOCATION = "a&b&c&d&code_challenge=CHALLENGE&f&state=STATE"
 
 
-def build_session(responses):
+def build_session(responses, policy=None):
     http = HttpClient(RecordingHttp(responses))
     events = EventCollector()
-    return WelearnSession(http, events), http, events
+    session = WelearnSession(
+        http,
+        events,
+        policy,
+        sleep=lambda _seconds: None,
+        rng=random.Random(0),
+    )
+    return session, http, events
 
 
 class LoginTest(unittest.TestCase):
@@ -83,9 +91,12 @@ class LoginTest(unittest.TestCase):
         self.assertEqual(http.raw.calls[-1]["url"], "https://x/final")
 
     def test_network_error(self):
-        session, _, _ = build_session([RuntimeError("boom")])
+        session, http, _ = build_session(
+            [RuntimeError("boom")], LoginPolicy(attempts=1)
+        )
         with self.assertRaises(NetworkError):
             session.login("u123", "p123")
+        self.assertEqual(len(http.raw.calls), 1)
 
     def test_missing_location(self):
         session, _, _ = build_session([FakeResponse(headers={})])
