@@ -3,10 +3,18 @@ import random
 import unittest
 
 from core.config import RangeParam, TaskConfig, TaskMode
-from core.errors import CancelledError, ConfigError, PlatformChangedError
+from core.errors import (
+    CancelledError,
+    ConfigError,
+    PlatformChangedError,
+    SecurityCheckError,
+)
 from core.events import (
     LIFECYCLE_CANCELLED,
     LIFECYCLE_COMPLETED,
+    LIFECYCLE_PAUSED,
+    LIFECYCLE_PAUSING,
+    LIFECYCLE_RUNNING,
     ChapterEvent,
     LifecycleEvent,
     LogEvent,
@@ -266,6 +274,78 @@ class AccuracyRunTest(unittest.TestCase):
         self.assertEqual(post_actions(http), [])
         logs = [event for event in self.events.events if isinstance(event, LogEvent)]
         self.assertTrue(any("指定章节均未找到" in event.message for event in logs))
+
+    def test_pause_at_chapter_boundary(self):
+        import threading
+        import time
+
+        from core.cancel import PauseGate
+
+        pause = PauseGate()
+        pause.request_pause()
+
+        def resume_later():
+            time.sleep(0.05)
+            pause.request_resume()
+
+        threading.Thread(target=resume_later, daemon=True).start()
+
+        responses = base_responses([chapter("9001", "A")]) + [
+            FakeResponse(text=""),
+            FakeResponse(text='{"ret":0}'),
+            FakeResponse(text='{"ret":0}'),
+        ]
+        http = HttpClient(RecordingHttp(responses))
+        summary = run_accuracy(http, make_config(), self.events, pause=pause)
+
+        self.assertEqual(summary.succeeded, 1)
+        kinds = [
+            event.kind
+            for event in self.events.events
+            if isinstance(event, LifecycleEvent)
+        ]
+        self.assertIn(LIFECYCLE_PAUSING, kinds)
+        self.assertIn(LIFECYCLE_PAUSED, kinds)
+        self.assertGreaterEqual(kinds.count(LIFECYCLE_RUNNING), 2)
+
+    def test_interval_throttles_between_submissions(self):
+        responses = base_responses(
+            [chapter("9001", "A"), chapter("9002", "B")]
+        ) + [
+            FakeResponse(text=""),
+            FakeResponse(text='{"ret":0}'),
+            FakeResponse(text='{"ret":0}'),
+            FakeResponse(text=""),
+            FakeResponse(text='{"ret":0}'),
+            FakeResponse(text='{"ret":0}'),
+        ]
+        sleeps = []
+        http = HttpClient(RecordingHttp(responses))
+        summary = run_accuracy(
+            http, make_config(), self.events, interval=1.0, sleep=sleeps.append
+        )
+
+        self.assertEqual(summary.succeeded, 2)
+        self.assertEqual(sleeps, [1.0, 1.0])
+
+    def test_security_check_stops_task(self):
+        responses = base_responses([chapter("9001", "A")]) + [
+            FakeResponse(text="<html>请输入验证码</html>")
+        ]
+        http = HttpClient(RecordingHttp(responses))
+
+        with self.assertRaises(SecurityCheckError):
+            run_accuracy(http, make_config(), self.events)
+
+        self.assertEqual(post_actions(http), ["startsco160928"])
+        self.assertIn(
+            "failed",
+            [
+                event.kind
+                for event in self.events.events
+                if isinstance(event, LifecycleEvent)
+            ],
+        )
 
     def test_unit_platform_error_is_skipped(self):
         responses = base_responses([])

@@ -71,3 +71,4 @@ FIELD_SCO_CMI = "cmi"
 TEXT_STUDY_DATA_INVALID = "学习数据不正确"
 TEXT_PLATFORM_ERROR_MARKERS = ("异常", "出错了")
 TEXT_RET_OK = '"ret":0'
+TEXT_SECURITY_CHECK_MARKERS = ("验证码", "captcha")

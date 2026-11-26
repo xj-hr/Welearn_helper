@@ -43,6 +43,12 @@ class PlatformChangedError(WelearnError):
     code = "PLATFORM_CHANGED"
 
 
+class SecurityCheckError(PlatformChangedError):
+    """平台要求验证码或安全验证，任务应停止。"""
+
+    code = "SECURITY_CHECK"
+
+
 class CancelledError(WelearnError):
     """任务被取消。对应 sidecar 退出码 5。"""
 

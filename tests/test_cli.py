@@ -1,8 +1,14 @@
 import unittest
 from unittest.mock import patch
 
-from core.cli import _print_errors, _task_http, run_accuracy_cli, run_time_cli
-from core.config import TaskMode
+from core.cli import (
+    _expected_seconds,
+    _print_errors,
+    _task_http,
+    run_accuracy_cli,
+    run_time_cli,
+)
+from core.config import RangeParam, TaskMode
 from core.course import Chapter, Course, CourseMeta, Unit
 from core.errors import AuthError
 from core.events import ChapterEvent, SummaryEvent
@@ -69,7 +75,7 @@ class TimeCliTest(unittest.TestCase):
         self.assertEqual(first.duration.fixed, 30)
         self.assertEqual(captured["concurrency"], 0)
         text = "\n".join(self.lines)
-        self.assertIn("[id: 1]  完成度  25%  课程", text)
+        self.assertIn("[序号: 1] [id:295]  完成度  25%  课程", text)
         self.assertIn("Unit 01", text)
         self.assertIn("章节 : Unit 1 › A", text)
         self.assertIn("本单元结束！错误 : 0个", text)
@@ -192,6 +198,64 @@ class TimeCliTest(unittest.TestCase):
         self.assertEqual(login.call_args[0][2], "secret")
         self.assertNotIn("secret", "\n".join(self.lines))
 
+    @patch("core.cli._login")
+    @patch("core.cli.list_courses")
+    def test_q_exits_without_error(self, list_courses, login):
+        list_courses.return_value = [Course(id="295", name="课程", percent=25)]
+
+        code = run_time_cli(
+            ask=answers(["u", "q"]),
+            out=self.out,
+            http=self.http,
+            ask_password=answers(["p"]),
+        )
+
+        self.assertEqual(code, 0)
+        self.assertIn("已退出", "\n".join(self.lines))
+
+    @patch("core.cli._login")
+    @patch("core.cli.list_courses")
+    @patch("core.cli.load_meta")
+    @patch("core.cli.list_units")
+    @patch("core.cli.list_chapters")
+    @patch("core.cli.run_duration")
+    def test_course_selected_by_real_id(
+        self, run_duration, list_chapters, list_units, load_meta, list_courses, login
+    ):
+        list_courses.return_value = [Course(id="295", name="课程", percent=25)]
+        load_meta.return_value = CourseMeta(cid="295", uid="1", classid="2")
+        list_units.return_value = [Unit(index=1, unitname="Unit 01", name="U1", visible=True)]
+        list_chapters.return_value = []
+        captured = {}
+
+        def fake_run(http, meta, config, emit, concurrency=0, sleep=None):
+            captured["config"] = config
+            return SummaryEvent()
+
+        run_duration.side_effect = fake_run
+
+        code = run_time_cli(
+            ask=answers(["u", "295", "0", "30"]),
+            out=self.out,
+            http=self.http,
+            sleep=_no_sleep,
+            write=self.lines.append,
+            ask_password=answers(["p"]),
+        )
+
+        self.assertEqual(code, 0)
+        self.assertEqual(captured["config"].course_id, "295")
+
+    def test_expected_seconds_uses_random_lower_bound(self):
+        self.assertEqual(
+            _expected_seconds(RangeParam(mode="random", fixed=30, minimum=10, maximum=30)),
+            18,
+        )
+        self.assertEqual(
+            _expected_seconds(RangeParam(mode="fixed", fixed=30, minimum=10, maximum=30)),
+            38,
+        )
+
     def test_task_http_uses_business_timeout(self):
         client = HttpClient(RecordingHttp([FakeResponse()]))
         task = _task_http(client, "u", "p", self.out)
@@ -237,7 +301,7 @@ class AccuracyCliTest(unittest.TestCase):
 
         captured = {}
 
-        def fake_run(http, config, emit, cancel=None):
+        def fake_run(http, config, emit, cancel=None, **kwargs):
             captured["config"] = config
             emit(ChapterEvent(name="A", status="running"))
             emit(ChapterEvent(

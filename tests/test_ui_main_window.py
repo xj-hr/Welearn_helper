@@ -1,9 +1,13 @@
+import tempfile
 import unittest
+from pathlib import Path
+from unittest.mock import patch
 
 from tests.qt_support import HAS_QT, ensure_app
 
 if HAS_QT:
     from PySide6.QtGui import QCloseEvent
+    from PySide6.QtWidgets import QMessageBox
 
     from app.core.contract import ChapterRecord, Summary, TaskConfig, TaskMode, TaskState
     from app.main_window import MainWindow
@@ -27,7 +31,9 @@ class MainWindowTest(unittest.TestCase):
         cls.app = ensure_app()
 
     def setUp(self):
-        self.window = MainWindow()
+        self.tmp = tempfile.TemporaryDirectory()
+        settings_path = Path(self.tmp.name) / "settings.json"
+        self.window = MainWindow(settings_path=settings_path)
         self.window.config_page.blockSignals(True)
 
     def tearDown(self):
@@ -35,6 +41,7 @@ class MainWindowTest(unittest.TestCase):
         self.window.close()
         self.window.deleteLater()
         self.app.processEvents()
+        self.tmp.cleanup()
 
     def test_page_switch_updates_header(self):
         self.window._switch_page(2)
@@ -47,7 +54,7 @@ class MainWindowTest(unittest.TestCase):
         self.window.store.set_config(make_config())
         self.assertIn("2***1", self.window.account_chip.text())
 
-    def test_pause_button_depends_on_mode(self):
+    def test_pause_button_visible_for_both_modes(self):
         self.window.store.set_config(make_config(TaskMode.TIME))
         self.window.store.set_state(TaskState.RUNNING)
         self.assertFalse(self.window.pause_button.isHidden())
@@ -55,7 +62,7 @@ class MainWindowTest(unittest.TestCase):
         self.window.store.set_state(TaskState.IDLE)
         self.window.store.set_config(make_config(TaskMode.ACCURACY))
         self.window.store.set_state(TaskState.RUNNING)
-        self.assertTrue(self.window.pause_button.isHidden())
+        self.assertFalse(self.window.pause_button.isHidden())
 
     def test_unknown_progress_is_indeterminate(self):
         self.window.store.set_config(make_config())
@@ -110,6 +117,52 @@ class MainWindowTest(unittest.TestCase):
         busy["value"] = False
         self.window._on_close_ready()
         self.assertFalse(self.window._closing)
+
+    def test_queue_runs_tasks_sequentially(self):
+        launches = []
+        self.window.client.start_task = lambda config: launches.append(config)
+        self.window.client.isRunning = lambda: False
+        self.window.client.is_busy = lambda: False
+        self.window.store.enqueue(make_config(TaskMode.TIME, "20230001"))
+        self.window.store.enqueue(make_config(TaskMode.ACCURACY, "20230002"))
+
+        self.window._start_queue()
+        self.assertEqual(len(launches), 1)
+        self.assertEqual(launches[0].username, "20230001")
+        self.assertEqual(len(self.window.store.queue), 1)
+
+        self.window.store.set_state(TaskState.COMPLETED)
+        self.window._on_runner_finished()
+        self.app.processEvents()
+        self.assertEqual(len(launches), 2)
+        self.assertEqual(launches[1].username, "20230002")
+        self.assertEqual(self.window.store.queue, [])
+
+        self.window.store.set_state(TaskState.COMPLETED)
+        self.window._on_runner_finished()
+        self.app.processEvents()
+        self.assertFalse(self.window._queue_running)
+
+    def test_close_timeout_can_force_exit(self):
+        self.window.client.is_busy = lambda: True
+        self.window._closing = True
+        with patch.object(
+            QMessageBox, "question", return_value=QMessageBox.Yes
+        ) as question, patch("app.main_window.os._exit") as force_exit:
+            self.window._on_close_timeout()
+
+        question.assert_called_once()
+        force_exit.assert_called_once_with(1)
+
+    def test_close_timeout_keeps_waiting_when_declined(self):
+        self.window.client.is_busy = lambda: True
+        self.window._closing = True
+        with patch.object(
+            QMessageBox, "question", return_value=QMessageBox.No
+        ), patch("app.main_window.os._exit") as force_exit:
+            self.window._on_close_timeout()
+
+        force_exit.assert_not_called()
 
 
 if __name__ == "__main__":

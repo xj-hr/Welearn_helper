@@ -1,0 +1,78 @@
+import json
+import tempfile
+import unittest
+from pathlib import Path
+
+from core.config import RangeParam
+from core.settings import (
+    AppSettings,
+    load_settings,
+    save_settings,
+)
+
+
+class SettingsRoundTripTest(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.path = Path(self.tmp.name) / "settings.json"
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def test_round_trip(self):
+        settings = AppSettings(
+            usernames=["20230001", "20230002"],
+            last_username="20230002",
+            last_mode="time",
+            last_course_id="296",
+            last_unit_index=3,
+            accuracy=RangeParam(mode="random", fixed=100, minimum=70, maximum=90),
+            duration=RangeParam(mode="fixed", fixed=45, minimum=10, maximum=30),
+        )
+        save_settings(settings, self.path)
+        loaded = load_settings(self.path)
+
+        self.assertEqual(loaded.usernames, ["20230001", "20230002"])
+        self.assertEqual(loaded.last_username, "20230002")
+        self.assertEqual(loaded.last_mode, "time")
+        self.assertEqual(loaded.last_course_id, "296")
+        self.assertEqual(loaded.last_unit_index, 3)
+        self.assertEqual(loaded.accuracy.mode, "random")
+        self.assertEqual(loaded.accuracy.maximum, 90)
+        self.assertEqual(loaded.duration.fixed, 45)
+
+    def test_password_never_written(self):
+        settings = AppSettings(last_username="20230001")
+        save_settings(settings, self.path)
+        text = self.path.read_text(encoding="utf-8")
+        payload = json.loads(text)
+
+        self.assertNotIn("password", text.lower())
+        self.assertNotIn("pwd", payload)
+
+    def test_missing_file_returns_defaults(self):
+        loaded = load_settings(Path(self.tmp.name) / "missing.json")
+        self.assertEqual(loaded.usernames, [])
+        self.assertEqual(loaded.last_mode, "accuracy")
+
+    def test_corrupt_file_returns_defaults(self):
+        self.path.write_text("{not-json", encoding="utf-8")
+        loaded = load_settings(self.path)
+        self.assertEqual(loaded, AppSettings())
+
+    def test_remember_username_orders_and_deduplicates(self):
+        settings = AppSettings(usernames=["old", "20230001"])
+        settings.remember_username("20230001")
+        self.assertEqual(settings.usernames[0], "20230001")
+        self.assertEqual(settings.usernames.count("20230001"), 1)
+        self.assertEqual(settings.last_username, "20230001")
+
+    def test_remember_username_limits_history(self):
+        settings = AppSettings()
+        for index in range(15):
+            settings.remember_username("user%02d" % index)
+        self.assertEqual(len(settings.usernames), 10)
+
+
+if __name__ == "__main__":
+    unittest.main()

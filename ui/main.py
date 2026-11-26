@@ -26,7 +26,7 @@ def main() -> int:
     app.setOrganizationName("WelearnHelper")
     apply_theme(app)
 
-    window = MainWindow()
+    window = MainWindow(log_to_file=True)
     window.show()
     return app.exec()
 

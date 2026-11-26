@@ -2,15 +2,17 @@
 
 from __future__ import annotations
 
+import os
 from datetime import datetime
 
-from PySide6.QtCore import Qt
+from PySide6.QtCore import Qt, QTimer
 from PySide6.QtWidgets import (
     QApplication,
     QButtonGroup,
     QHBoxLayout,
     QLabel,
     QMainWindow,
+    QMessageBox,
     QProgressBar,
     QPushButton,
     QStackedWidget,
@@ -18,9 +20,11 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from .core.contract import EDITABLE_STATES, Summary, TaskMode, TaskState, mask_username
+from .core.contract import EDITABLE_STATES, Summary, TaskState, mask_username
 from .core.core_runner import CoreRunner
 from .core.store import TaskStore
+
+from core.logging import setup_file_logging  # noqa: E402
 from .pages.config_page import ConfigPage
 from .pages.log_page import LogPage
 from .pages.monitor_page import MonitorPage
@@ -42,6 +46,7 @@ PAGE_KICKERS = (
     "SETTINGS & COLOPHON",
 )
 WEEKDAYS = "一二三四五六日"
+CLOSE_WAIT_MS = 10000
 
 STARTABLE_STATES = {
     TaskState.IDLE,
@@ -68,8 +73,11 @@ STOPPABLE_STATES = {
 
 
 class MainWindow(QMainWindow):
-    def __init__(self) -> None:
+    def __init__(self, log_to_file: bool = False, settings_path=None) -> None:
         super().__init__()
+        if log_to_file:
+            setup_file_logging()
+        self._settings_path = settings_path
         self.setWindowTitle("Welearn Helper")
         self.resize(1180, 780)
         self.setMinimumSize(1040, 660)
@@ -77,6 +85,10 @@ class MainWindow(QMainWindow):
         self.store = TaskStore(self)
         self.client = CoreRunner(self)
         self._closing = False
+        self._close_timer = None
+        self._queue_running = False
+        self._queue_position = 0
+        self._queue_total = 0
 
         self._build()
         self._connect()
@@ -230,7 +242,7 @@ class MainWindow(QMainWindow):
         outer.addWidget(self.header_progress)
 
         self.stack = QStackedWidget()
-        self.config_page = ConfigPage(self.store)
+        self.config_page = ConfigPage(self.store, settings_path=self._settings_path)
         self.monitor_page = MonitorPage(self.store)
         self.log_page = LogPage(self.store)
         self.settings_page = SettingsPage()
@@ -289,6 +301,7 @@ class MainWindow(QMainWindow):
         self.client.finished.connect(self._on_runner_finished)
 
         self.config_page.start_requested.connect(self._start_task)
+        self.config_page.queue_start_requested.connect(self._start_queue)
         self.monitor_page.pause_requested.connect(self._pause_task)
         self.monitor_page.resume_requested.connect(self._resume_task)
         self.monitor_page.stop_requested.connect(self._stop_task)
@@ -314,10 +327,7 @@ class MainWindow(QMainWindow):
         self.start_button.setVisible(state in STARTABLE_STATES or state is TaskState.STARTING)
         self.start_button.setEnabled(state in STARTABLE_STATES)
 
-        pausable = self.store.config.mode is TaskMode.TIME
-        self.pause_button.setVisible(
-            pausable and state in (TaskState.RUNNING, TaskState.PAUSING)
-        )
+        self.pause_button.setVisible(state in (TaskState.RUNNING, TaskState.PAUSING))
         self.pause_button.setEnabled(state is TaskState.RUNNING)
         self.resume_button.setVisible(state is TaskState.PAUSED)
         self.stop_button.setVisible(state in ACTIVE_RUN_STATES)
@@ -356,6 +366,8 @@ class MainWindow(QMainWindow):
     # ---- 任务控制 ----
 
     def _start_task(self) -> None:
+        if self._queue_running:
+            return
         if self.client.isRunning():
             return
         if self.client.is_busy():
@@ -367,6 +379,10 @@ class MainWindow(QMainWindow):
             self._switch_page(0)
             return
 
+        self._launch_task(config)
+
+    def _launch_task(self, config) -> None:
+        self.config_page.remember_config(config)
         self.store.set_config(config)
         self.store.reset_run()
         self.store.add_log(
@@ -379,13 +395,37 @@ class MainWindow(QMainWindow):
         self._switch_page(1)
         self.client.start_task(config)
 
+    def _start_queue(self) -> None:
+        if self._queue_running or self.client.isRunning() or self.client.is_busy():
+            return
+        if not self.store.queue:
+            return
+        self._queue_running = True
+        self._queue_total = len(self.store.queue)
+        self._queue_position = 0
+        self.store.add_log("info", "队列", "开始执行 %d 个任务" % self._queue_total)
+        self._start_next_queue_item()
+
+    def _start_next_queue_item(self) -> None:
+        if not self._queue_running:
+            return
+        config = self.store.pop_queue()
+        if config is None:
+            self._queue_running = False
+            self.store.add_log("info", "队列", "队列任务全部结束")
+            return
+        self._queue_position += 1
+        self.store.add_log(
+            "info",
+            "队列",
+            "执行第 %d/%d 个任务" % (self._queue_position, self._queue_total),
+        )
+        self._launch_task(config)
+
     def _pause_task(self) -> None:
         if not self.client.isRunning():
             return
         if self.store.state is not TaskState.RUNNING:
-            return
-        if self.store.config.mode is not TaskMode.TIME:
-            self.store.add_log("warning", "任务", "当前任务类型不支持暂停")
             return
         self.store.set_state(TaskState.PAUSING)
         self.store.add_log("info", "任务", "已请求暂停，将在章节边界生效")
@@ -401,6 +441,10 @@ class MainWindow(QMainWindow):
             return
         if self.store.state is TaskState.STOPPING:
             return
+        if self._queue_running:
+            self._queue_running = False
+            self.store.clear_queue()
+            self.store.add_log("warning", "队列", "已停止队列，后续任务已清空")
         self.store.set_state(TaskState.STOPPING)
         self.store.add_log("warning", "任务", "收到停止请求，等待当前请求结束")
         self.client.request_stop()
@@ -424,14 +468,33 @@ class MainWindow(QMainWindow):
             self.store.add_log("error", "任务", "任务线程意外结束")
             self.store.set_state(TaskState.FAILED)
 
+        if not self._queue_running:
+            return
+        if self.store.state is TaskState.CANCELLED:
+            self._queue_running = False
+            self.store.clear_queue()
+            self.store.add_log("warning", "队列", "队列已停止")
+            return
+        QTimer.singleShot(0, self._start_next_queue_item)
+
     # ---- 窗口 ----
 
     def closeEvent(self, event) -> None:
+        self._queue_running = False
+        self.store.clear_queue()
         if self.client.is_busy():
             if not self._closing:
                 self._closing = True
-                self.store.add_log("warning", "任务", "正在停止任务，完成后自动退出")
+                self.store.add_log(
+                    "warning",
+                    "任务",
+                    "正在停止任务，最多等待 %d 秒" % (CLOSE_WAIT_MS // 1000),
+                )
                 self.client.finished.connect(self._on_close_ready)
+                self._close_timer = QTimer(self)
+                self._close_timer.setSingleShot(True)
+                self._close_timer.timeout.connect(self._on_close_timeout)
+                self._close_timer.start(CLOSE_WAIT_MS)
             self.client.shutdown()
             event.ignore()
             return
@@ -439,7 +502,25 @@ class MainWindow(QMainWindow):
         super().closeEvent(event)
 
     def _on_close_ready(self, _code: int = 0) -> None:
+        if self._close_timer is not None:
+            self._close_timer.stop()
         if not self._closing:
             return
         self._closing = False
         self.close()
+
+    def _on_close_timeout(self) -> None:
+        if not self._closing or not self.client.is_busy():
+            return
+        self.store.add_log("warning", "任务", "任务线程未能在限定时间内结束")
+        answer = QMessageBox.question(
+            self,
+            "强制退出",
+            "任务线程仍未结束。强制退出可能丢失当前章节状态，是否立即退出？",
+            QMessageBox.Yes | QMessageBox.No,
+            QMessageBox.No,
+        )
+        if answer == QMessageBox.Yes:
+            self.store.add_log("warning", "任务", "用户选择强制退出")
+            QApplication.processEvents()
+            os._exit(1)

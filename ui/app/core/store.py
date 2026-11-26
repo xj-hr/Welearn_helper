@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import copy
 from datetime import datetime
 from typing import Optional
 
@@ -19,6 +20,7 @@ class TaskStore(QObject):
     chapter_updated = Signal(object)
     progress_changed = Signal(int, int)
     summary_ready = Signal(object)
+    queue_changed = Signal()
 
     MAX_LOGS = 5000
 
@@ -28,6 +30,7 @@ class TaskStore(QObject):
         self.config = TaskConfig()
         self.logs: list[LogRecord] = []
         self.chapters: list[ChapterRecord] = []
+        self.queue: list[TaskConfig] = []
         self.started_at: Optional[datetime] = None
         self.done = 0
         self.total = 0
@@ -71,6 +74,30 @@ class TaskStore(QObject):
 
     def set_summary(self, summary: Summary) -> None:
         self.summary_ready.emit(summary)
+
+    # ---- 任务队列 ----
+
+    def enqueue(self, config: TaskConfig) -> None:
+        self.queue.append(copy.deepcopy(config))
+        self.queue_changed.emit()
+
+    def remove_queue(self, index: int) -> None:
+        if 0 <= index < len(self.queue):
+            del self.queue[index]
+            self.queue_changed.emit()
+
+    def clear_queue(self) -> None:
+        if not self.queue:
+            return
+        self.queue.clear()
+        self.queue_changed.emit()
+
+    def pop_queue(self) -> Optional[TaskConfig]:
+        if not self.queue:
+            return None
+        config = self.queue.pop(0)
+        self.queue_changed.emit()
+        return config
 
     def reset_run(self) -> None:
         self.logs.clear()

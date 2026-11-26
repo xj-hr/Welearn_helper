@@ -17,7 +17,7 @@ from .. import platform
 from ..cancel import CancelToken, PauseGate, sleep_cancellable, wait_at_boundary
 from ..config import RangeParam, TaskConfig
 from ..course import Chapter, CourseMeta, list_chapters, list_units
-from ..errors import CancelledError, ConfigError, WelearnError
+from ..errors import CancelledError, ConfigError, SecurityCheckError, WelearnError
 from ..events import (
     CHAPTER_CANCELLED,
     CHAPTER_FAILED,
@@ -26,6 +26,7 @@ from ..events import (
     CHAPTER_SUCCESS,
     LIFECYCLE_CANCELLED,
     LIFECYCLE_COMPLETED,
+    LIFECYCLE_FAILED,
     LIFECYCLE_PAUSED,
     LIFECYCLE_PAUSING,
     LIFECYCLE_RUNNING,
@@ -57,6 +58,12 @@ async def _post(http: HttpClient, **kwargs):
     return await asyncio.to_thread(call)
 
 
+def _ensure_no_security_check(response) -> None:
+    text = str(getattr(response, "text", "") or "").lower()
+    if any(marker in text for marker in platform.TEXT_SECURITY_CHECK_MARKERS):
+        raise SecurityCheckError("平台要求安全验证，任务已停止")
+
+
 async def simulate_chapter(
     http: HttpClient,
     meta: CourseMeta,
@@ -86,19 +93,22 @@ async def simulate_chapter(
         data={**common_data, "action": platform.ACTION_GET_SCO_INFO},
         headers=headers,
     )
+    _ensure_no_security_check(response)
 
     if platform.TEXT_STUDY_DATA_INVALID in response.text:
         await sleep_cancellable(cancel, REQUEST_INTERVAL, sleep)
-        await _post(
+        response = await _post(
             http,
             data={**common_data, "action": platform.ACTION_START_SCO},
             headers=headers,
         )
+        _ensure_no_security_check(response)
         response = await _post(
             http,
             data={**common_data, "action": platform.ACTION_GET_SCO_INFO},
             headers=headers,
         )
+        _ensure_no_security_check(response)
         if platform.TEXT_STUDY_DATA_INVALID in response.text:
             emit(
                 ChapterEvent(
@@ -130,7 +140,7 @@ async def simulate_chapter(
         session_time = "0"
 
     await sleep_cancellable(cancel, REQUEST_INTERVAL, sleep)
-    await _post(
+    response = await _post(
         http,
         data={
             **common_data,
@@ -140,12 +150,13 @@ async def simulate_chapter(
         },
         headers=headers,
     )
+    _ensure_no_security_check(response)
 
     for current_time in range(1, learning_time + 1):
         await sleep_cancellable(cancel, 1, sleep)
         cancel.raise_if_cancelled()
         if current_time % KEEPALIVE_SECONDS == 0:
-            await _post(
+            response = await _post(
                 http,
                 data={
                     **common_data,
@@ -155,9 +166,10 @@ async def simulate_chapter(
                 },
                 headers=headers,
             )
+            _ensure_no_security_check(response)
 
     await sleep_cancellable(cancel, REQUEST_INTERVAL, sleep)
-    await _post(
+    response = await _post(
         http,
         data={
             **common_data,
@@ -170,6 +182,7 @@ async def simulate_chapter(
         },
         headers=headers,
     )
+    _ensure_no_security_check(response)
 
     duration_ms = int((time.monotonic() - started) * 1000)
     emit(
@@ -293,6 +306,9 @@ async def run_duration(
             except CancelledError:
                 emit(ChapterEvent(name=name, status=CHAPTER_CANCELLED, detail="任务已取消"))
                 raise
+            except SecurityCheckError as exc:
+                emit(ChapterEvent(name=name, status=CHAPTER_FAILED, detail=str(exc)))
+                raise
             except Exception as exc:
                 emit(ChapterEvent(name=name, status=CHAPTER_FAILED, detail=str(exc)))
                 ok = False
@@ -320,6 +336,19 @@ async def run_duration(
             )
         )
         emit(LifecycleEvent(kind=LIFECYCLE_CANCELLED))
+        raise
+    except SecurityCheckError:
+        for task in tasks:
+            task.cancel()
+        await asyncio.gather(*tasks, return_exceptions=True)
+        emit(
+            SummaryEvent(
+                succeeded=state["success"],
+                failed=state["failed"],
+                errors=list(state["errors"]),
+            )
+        )
+        emit(LifecycleEvent(kind=LIFECYCLE_FAILED))
         raise
 
     summary = SummaryEvent(

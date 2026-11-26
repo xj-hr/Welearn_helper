@@ -8,6 +8,7 @@ from __future__ import annotations
 import asyncio
 import sys
 import threading
+import time
 from pathlib import Path
 from typing import Optional
 
@@ -54,7 +55,11 @@ from core.http import (  # noqa: E402
     HttpClient,
     create_session,
 )
-from core.tasks.accuracy import run_accuracy  # noqa: E402
+from core.logging import log_line  # noqa: E402
+from core.tasks.accuracy import (  # noqa: E402
+    ACCURACY_CHAPTER_INTERVAL,
+    run_accuracy,
+)
 from core.tasks.duration import run_duration  # noqa: E402
 
 from .contract import ChapterRecord, Summary, TaskConfig as UiTaskConfig, TaskState
@@ -89,8 +94,10 @@ class _RunnerWorker(QThread):
     def _event_sink(self, event) -> None:
         runner = self.runner
         if isinstance(event, LogEvent):
+            log_line(event.level, event.source, event.message, runner._username)
             runner.log_emitted.emit(event.level, event.source, event.message)
         elif isinstance(event, LifecycleEvent):
+            log_line("info", "任务", "state=%s" % event.kind, runner._username)
             state = _STATE_MAP.get(event.kind)
             if state is not None:
                 if state in TERMINAL_STATES:
@@ -99,6 +106,12 @@ class _RunnerWorker(QThread):
         elif isinstance(event, ProgressEvent):
             runner.progress_changed.emit(event.done, event.total)
         elif isinstance(event, ChapterEvent):
+            log_line(
+                "info",
+                "章节",
+                "%s %s %s" % (event.status, event.name, event.detail),
+                runner._username,
+            )
             runner.chapter_updated.emit(
                 ChapterRecord(
                     name=event.name,
@@ -108,6 +121,13 @@ class _RunnerWorker(QThread):
                 )
             )
         elif isinstance(event, SummaryEvent):
+            log_line(
+                "info",
+                "任务",
+                "summary succeeded=%d failed=%d errors=%s"
+                % (event.succeeded, event.failed, list(event.errors)),
+                runner._username,
+            )
             runner.summary_ready.emit(
                 Summary(
                     succeeded=event.succeeded,
@@ -297,6 +317,9 @@ class _RunnerWorker(QThread):
                     core_config,
                     self._event_sink,
                     self.runner._cancel,
+                    pause=self.runner._pause,
+                    interval=ACCURACY_CHAPTER_INTERVAL,
+                    sleep=time.sleep,
                 )
         except CancelledError:
             self.code = 5
@@ -328,6 +351,7 @@ class _RunnerWorker(QThread):
         )
 
     def _fail(self, code: str, message: str, terminal: bool) -> None:
+        log_line("error", "任务", "%s: %s" % (code, message), self.runner._username)
         if self.mode in ("courses", "units", "chapters"):
             self.runner.prep_failed.emit(code, message)
             return

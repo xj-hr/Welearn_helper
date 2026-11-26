@@ -9,13 +9,19 @@
 from __future__ import annotations
 
 import random
+import time
 from typing import Optional, Tuple
 
 from .. import platform
-from ..cancel import CancelToken
+from ..cancel import CancelToken, PauseGate, wait_at_boundary_blocking
 from ..config import RangeParam, TaskConfig
 from ..course import Chapter, CourseMeta, list_chapters, list_courses, list_units, load_meta
-from ..errors import CancelledError, ConfigError, PlatformChangedError
+from ..errors import (
+    CancelledError,
+    ConfigError,
+    PlatformChangedError,
+    SecurityCheckError,
+)
 from ..events import (
     CHAPTER_FAILED,
     CHAPTER_RUNNING,
@@ -23,6 +29,9 @@ from ..events import (
     CHAPTER_SUCCESS,
     LIFECYCLE_CANCELLED,
     LIFECYCLE_COMPLETED,
+    LIFECYCLE_FAILED,
+    LIFECYCLE_PAUSED,
+    LIFECYCLE_PAUSING,
     LIFECYCLE_RUNNING,
     LIFECYCLE_STARTED,
     ChapterEvent,
@@ -37,12 +46,31 @@ from ..events import (
 from ..http import HttpClient
 
 AJAX_URL = platform.SCO_AJAX_URL
+ACCURACY_CHAPTER_INTERVAL = 1.0
 
 
 def _pick_accuracy(param: RangeParam, rng: random.Random) -> str:
     if param.mode == "random":
         return str(rng.randint(param.minimum, param.maximum))
     return str(param.fixed)
+
+
+def _ensure_no_security_check(response) -> None:
+    text = str(getattr(response, "text", "") or "").lower()
+    if any(marker in text for marker in platform.TEXT_SECURITY_CHECK_MARKERS):
+        raise SecurityCheckError("平台要求安全验证，任务已停止")
+
+
+def _pause_boundary(
+    pause: PauseGate, cancel: CancelToken, emit: EventSink
+) -> None:
+    cancel.raise_if_cancelled()
+    if not pause.paused:
+        return
+    emit(LifecycleEvent(kind=LIFECYCLE_PAUSING))
+    emit(LifecycleEvent(kind=LIFECYCLE_PAUSED))
+    wait_at_boundary_blocking(pause, cancel)
+    emit(LifecycleEvent(kind=LIFECYCLE_RUNNING))
 
 
 def _submission_body(crate: str) -> str:
@@ -72,7 +100,7 @@ def _submit_chapter(
     }
 
     cancel.raise_if_cancelled()
-    http.post(
+    response = http.post(
         AJAX_URL,
         data={
             "action": platform.ACTION_START_SCO,
@@ -82,6 +110,7 @@ def _submit_chapter(
         },
         headers=headers,
     )
+    _ensure_no_security_check(response)
 
     cancel.raise_if_cancelled()
     response = http.post(
@@ -96,6 +125,7 @@ def _submit_chapter(
         },
         headers=headers,
     )
+    _ensure_no_security_check(response)
     way1_ok = platform.TEXT_RET_OK in response.text
 
     cancel.raise_if_cancelled()
@@ -114,6 +144,7 @@ def _submit_chapter(
         },
         headers=headers,
     )
+    _ensure_no_security_check(response)
     way2_ok = platform.TEXT_RET_OK in response.text
 
     status = CHAPTER_SUCCESS if (way1_ok and way2_ok) else CHAPTER_FAILED
@@ -134,14 +165,19 @@ def run_accuracy(
     emit: Optional[EventSink] = None,
     cancel: Optional[CancelToken] = None,
     *,
+    pause: Optional[PauseGate] = None,
     rng: Optional[random.Random] = None,
+    interval: float = 0.0,
+    sleep=time.sleep,
 ) -> SummaryEvent:
     """执行正确率任务。
 
-    ``config.unit_index == 0`` 表示遍历全部单元；正确率任务不支持暂停。
+    ``config.unit_index == 0`` 表示遍历全部单元；``pause`` 在章节边界生效，
+    章节提交之间按 ``interval`` 秒节流。
     """
     emit = emit or noop_sink
     cancel = cancel or CancelToken()
+    pause = pause or PauseGate()
     rng = rng or random.Random()
 
     emit(LifecycleEvent(kind=LIFECYCLE_STARTED))
@@ -204,6 +240,7 @@ def run_accuracy(
                     continue
                 matched.add(chapter.id)
                 name = chapter.location or chapter.id
+                _pause_boundary(pause, cancel, emit)
 
                 if not chapter.isvisible:
                     emit(ChapterEvent(name=name, status=CHAPTER_SKIPPED, detail="未开放"))
@@ -219,7 +256,7 @@ def run_accuracy(
                 crate = _pick_accuracy(config.accuracy, rng)
                 try:
                     way1_ok, way2_ok = _submit_chapter(http, meta, chapter, crate, emit, cancel)
-                except CancelledError:
+                except (CancelledError, SecurityCheckError):
                     raise
                 except Exception as exc:
                     emit(ChapterEvent(name=name, status=CHAPTER_FAILED, detail=str(exc)))
@@ -240,6 +277,9 @@ def run_accuracy(
                     state["failed"] += 1
                     state["errors"].append(name)
                 advance()
+                if interval > 0:
+                    sleep(interval)
+                    cancel.raise_if_cancelled()
     except CancelledError:
         emit(
             SummaryEvent(
@@ -253,6 +293,20 @@ def run_accuracy(
             )
         )
         emit(LifecycleEvent(kind=LIFECYCLE_CANCELLED))
+        raise
+    except SecurityCheckError:
+        emit(
+            SummaryEvent(
+                succeeded=state["success"],
+                failed=state["failed"],
+                errors=list(state["errors"]),
+                way1_succeeded=state["way1_succeeded"],
+                way1_failed=state["way1_failed"],
+                way2_succeeded=state["way2_succeeded"],
+                way2_failed=state["way2_failed"],
+            )
+        )
+        emit(LifecycleEvent(kind=LIFECYCLE_FAILED))
         raise
 
     if wanted and not matched:

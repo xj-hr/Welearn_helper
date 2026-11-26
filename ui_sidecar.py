@@ -75,6 +75,8 @@ class _StoppableSession(_TimeoutSession):
     """在每次请求前检查停止标记，供无协作检查点的正确率流程使用。"""
 
     def _check(self) -> None:
+        while CONTROL.pause and not CONTROL.stop:
+            time.sleep(0.2)
         if CONTROL.stop:
             raise _TaskStopped()
 
@@ -679,9 +681,6 @@ def _handle_control(name: str) -> None:
         return
 
     if name == "pause":
-        if CONTROL.mode != "time":
-            _log("当前任务类型不支持暂停，请使用停止", "任务", "warning")
-            return
         if CONTROL.pause:
             return
         CONTROL.pause = True

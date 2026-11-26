@@ -80,7 +80,7 @@ class CliGoldenTest(unittest.TestCase):
         def out(text):
             buffer.write(text + "\n")
 
-        def fake_run(http, config, emit, cancel=None):
+        def fake_run(http, config, emit, cancel=None, **kwargs):
             emit(ChapterEvent(name="A", status="running"))
             emit(
                 ChapterEvent(

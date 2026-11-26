@@ -1,5 +1,11 @@
 import welearn_time
 import welearn_accuracy
+from core.logging import setup_file_logging
+
+try:
+    setup_file_logging()
+except OSError:
+    pass
 
 print("**********  Created By Avenshy & SSmJaE  **********")
 print("                 刷完成Version:0.4dev")

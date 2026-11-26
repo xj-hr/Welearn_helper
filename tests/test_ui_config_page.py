@@ -1,4 +1,6 @@
+import tempfile
 import unittest
+from pathlib import Path
 
 from tests.qt_support import HAS_QT, ensure_app
 
@@ -24,8 +26,10 @@ class ConfigPageTest(unittest.TestCase):
         cls.app = ensure_app()
 
     def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.settings_path = Path(self.tmp.name) / "settings.json"
         self.store = TaskStore()
-        self.page = ConfigPage(self.store)
+        self.page = ConfigPage(self.store, settings_path=self.settings_path)
         self.page.blockSignals(True)
 
     def tearDown(self):
@@ -33,6 +37,7 @@ class ConfigPageTest(unittest.TestCase):
         self.page.deleteLater()
         self.store.deleteLater()
         self.app.processEvents()
+        self.tmp.cleanup()
 
     def fill_account(self):
         self.page.username_edit.setText("20230001")
@@ -170,6 +175,47 @@ class ConfigPageTest(unittest.TestCase):
 
         self.assertIsNone(self.page.build_config(show_errors=True))
         self.assertTrue(self.page.chapter_error.isVisibleTo(self.page))
+
+    # ---- 队列与本地配置 ----
+
+    def test_enqueue_and_remove(self):
+        self.fill_account()
+        self.load_target()
+        self.page.unit_combo.setCurrentIndex(1)
+
+        self.page._enqueue_current()
+
+        self.assertEqual(len(self.store.queue), 1)
+        self.assertEqual(self.page.queue_list.count(), 1)
+        self.assertIn("全新版大学英语视听说教程3", self.page.queue_list.item(0).text())
+
+        self.page.queue_list.setCurrentRow(0)
+        self.page._remove_selected_queue()
+        self.assertEqual(self.store.queue, [])
+        self.assertEqual(self.page.queue_list.count(), 0)
+
+    def test_remember_config_persists_non_sensitive_fields(self):
+        from core.settings import load_settings
+
+        self.fill_account()
+        self.load_target()
+        config = self.page.build_config(show_errors=True)
+        self.page.remember_config(config)
+
+        saved = load_settings(self.settings_path)
+        self.assertEqual(saved.last_username, "20230001")
+        self.assertIn("20230001", saved.usernames)
+        self.assertEqual(saved.last_course_id, "295")
+        text = self.settings_path.read_text(encoding="utf-8")
+        self.assertNotIn("test-pass", text)
+
+    def test_account_history_fills_username(self):
+        self.page.settings.remember_username("20230002")
+        self.page._refresh_account_history()
+        self.page.account_combo.setCurrentIndex(1)
+
+        self.assertEqual(self.page.username_edit.text(), "20230002")
+        self.assertEqual(self.page.password_edit.text(), "")
 
     def test_all_completed_blocks_start_with_skip(self):
         self.fill_account()

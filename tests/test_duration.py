@@ -4,10 +4,11 @@ import unittest
 
 from core.config import RangeParam, TaskConfig, TaskMode
 from core.course import CourseMeta
-from core.errors import CancelledError, ConfigError
+from core.errors import CancelledError, ConfigError, SecurityCheckError
 from core.events import (
     LIFECYCLE_CANCELLED,
     LIFECYCLE_COMPLETED,
+    LIFECYCLE_FAILED,
     LIFECYCLE_PAUSED,
     LIFECYCLE_PAUSING,
     LIFECYCLE_RUNNING,
@@ -21,6 +22,7 @@ from core.http import HttpClient
 from core.cancel import sleep_cancellable
 from core.tasks.duration import (
     AJAX_URL,
+    _pick_learning_time,
     simulate_chapter,
     run_duration,
 )
@@ -403,6 +405,24 @@ class RunDurationTest(unittest.TestCase):
                 )
             )
 
+    def test_security_check_stops_task(self):
+        http = HttpClient(
+            RecordingHttp(
+                [
+                    FakeResponse(payload=units_payload(1)),
+                    FakeResponse(payload=chapters_payload(["A"])),
+                    FakeResponse(text="<html>请输入验证码</html>"),
+                ]
+            )
+        )
+        with self.assertRaises(SecurityCheckError):
+            asyncio.run(
+                run_duration(http, META, make_config(), self.events, sleep=fast_sleep)
+            )
+
+        self.assertIn(LIFECYCLE_FAILED, _lifecycle_kinds(self.events))
+        self.assertNotIn("savescoinfo160928", actions(http))
+
     def test_pause_emits_states_and_resumes(self):
         from core.cancel import PauseGate
 
@@ -436,6 +456,18 @@ class RunDurationTest(unittest.TestCase):
         self.assertIn(LIFECYCLE_PAUSING, kinds)
         self.assertIn(LIFECYCLE_PAUSED, kinds)
         self.assertGreaterEqual(kinds.count(LIFECYCLE_RUNNING), 2)
+
+
+class RandomDurationTest(unittest.TestCase):
+    def test_random_sample_stays_in_range(self):
+        import random
+
+        param = RangeParam(mode="random", fixed=3, minimum=2, maximum=5)
+        samples = [
+            _pick_learning_time(param, random.Random(seed)) for seed in range(50)
+        ]
+        self.assertTrue(all(2 <= value <= 5 for value in samples))
+        self.assertEqual(len(set(samples)) > 1, True)
 
 
 class HttpThreadTest(unittest.TestCase):

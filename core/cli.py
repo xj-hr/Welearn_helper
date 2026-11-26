@@ -7,6 +7,7 @@
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import getpass
 import sys
 import time
@@ -28,7 +29,8 @@ from .http import (
     HttpClient,
     create_session,
 )
-from .tasks.accuracy import run_accuracy
+from .logging import log_line
+from .tasks.accuracy import ACCURACY_CHAPTER_INTERVAL, run_accuracy
 from .tasks.duration import REQUEST_INTERVAL, run_duration
 
 EXIT_OK = 0
@@ -38,9 +40,10 @@ EXIT_PLATFORM = 4
 EXIT_CANCELLED = 5
 
 
-def _log_sink(out: Callable[[str], None]):
+def _log_sink(out: Callable[[str], None], username: str = ""):
     def sink(event) -> None:
         if isinstance(event, LogEvent) and event.level != LOG_DEBUG:
+            log_line(event.level, event.source, event.message, username)
             if event.message == "登录成功":
                 out("登录成功！")
             else:
@@ -51,7 +54,7 @@ def _log_sink(out: Callable[[str], None]):
 
 def _login(http: HttpClient, username: str, password: str, out: Callable[[str], None]) -> None:
     WelearnSession(
-        HttpClient(http.raw, timeout=LOGIN_TIMEOUT_SECONDS), _log_sink(out)
+        HttpClient(http.raw, timeout=LOGIN_TIMEOUT_SECONDS), _log_sink(out, username)
     ).login(username, password)
 
 
@@ -62,9 +65,10 @@ def _task_http(
     raw = getattr(http, "raw", None)
     if raw is None:
         return http
-    sink = _log_sink(out)
+    sink = _log_sink(out, username)
 
     def reauth():
+        log_line("warning", "登录", "登录状态已失效，正在重新登录", username)
         out("登录状态已失效，正在重新登录")
         session = create_session()
         WelearnSession(
@@ -144,6 +148,29 @@ def _ask_chapter_ids(ask, out, items) -> Optional[List[str]]:
     return [items[index - 1][1].id for index in indexes]
 
 
+def _resolve_course(answer: str, courses) -> Optional[object]:
+    """按真实课程 id 优先匹配，其次按序号解析。"""
+    text = str(answer).strip()
+    if not text:
+        return None
+    for course in courses:
+        if course.id == text:
+            return course
+    try:
+        index = int(text)
+    except ValueError:
+        return None
+    if 1 <= index <= len(courses):
+        return courses[index - 1]
+    return None
+
+
+def _expected_seconds(param: RangeParam) -> int:
+    """心跳的预计总时长：随机模式取区间下界，避免显示偏大。"""
+    base = param.fixed if param.mode == "fixed" else param.minimum
+    return base + 4 * REQUEST_INTERVAL
+
+
 def _error_code(exc: WelearnError) -> int:
     if isinstance(exc, AuthError):
         return EXIT_LOGIN
@@ -195,17 +222,15 @@ def _print_accuracy_summary(out: Callable[[str], None], summary: SummaryEvent) -
     )
 
 
-async def _heartbeat(
-    expected: int, write: Callable[[str], None], sleep
-) -> None:
-    """复刻旧版每秒心跳行（回车覆盖，不换行）。"""
+async def _heartbeat(expected: int, write: Callable[[str], None]) -> None:
+    """每秒心跳行（回车覆盖）；任务结束时由调用方取消。"""
     started = time.monotonic()
-    for _ in range(expected):
+    while True:
         write(
             "\r预计学习时长 : %d 已学习时长 : %d"
             % (expected, int(time.monotonic() - started))
         )
-        await sleep(1)
+        await asyncio.sleep(1)
 
 
 def run_time_cli(
@@ -229,17 +254,19 @@ def run_time_cli(
         while True:
             courses = list_courses(http)
             for index, course in enumerate(courses, start=1):
-                out("[id:%2d]  完成度 %3d%%  %s" % (index, course.percent, course.name))
+                out(
+                    "[序号:%2d] [id:%s]  完成度 %3d%%  %s"
+                    % (index, course.id, course.percent, course.name)
+                )
 
-            try:
-                course_index = int(ask("\n请输入需要刷时长的课程id（id为上方[]内的序号）: "))
-            except ValueError:
+            answer = ask("\n请输入需要刷时长的课程序号或 id（输入 q 退出）: ")
+            if answer.strip().lower() in ("q", "quit", "exit"):
+                out("已退出")
+                return EXIT_OK
+            course = _resolve_course(answer, courses)
+            if course is None:
                 out("课程序号异常")
                 return EXIT_CONFIG
-            if course_index < 1 or course_index > len(courses):
-                out("课程序号异常")
-                return EXIT_CONFIG
-            course = courses[course_index - 1]
 
             meta = load_meta(http, course.id)
             units = list_units(http, meta)
@@ -304,16 +331,19 @@ def run_time_cli(
                 skip_completed=skip_completed,
                 duration=duration,
             )
-            expected = duration.maximum + 4 * REQUEST_INTERVAL
+            expected = _expected_seconds(duration)
 
             async def _run() -> SummaryEvent:
-                beat = asyncio.ensure_future(_heartbeat(expected, write, sleep))
+                beat = asyncio.ensure_future(_heartbeat(expected, write))
+                await asyncio.sleep(0)
                 try:
                     return await run_duration(
                         http, meta, config, printer, concurrency=0, sleep=sleep
                     )
                 finally:
-                    await beat
+                    beat.cancel()
+                    with contextlib.suppress(asyncio.CancelledError):
+                        await beat
 
             summary = asyncio.run(_run())
             if unit_index == 0:
@@ -355,17 +385,17 @@ def run_accuracy_cli(
         out("-" * 51)
         out("我的课程: \n")
         for index, course in enumerate(courses, start=1):
-            out("[NO.%2d] 完成度%3d%% %s" % (index, course.percent, course.name))
+            out(
+                "[NO.%2d] [id:%s] 完成度%3d%% %s"
+                % (index, course.id, course.percent, course.name)
+            )
 
-        try:
-            order = int(ask("\n请输入需要完成的课程序号（上方[]内的数字）: "))
-        except ValueError:
+        course = _resolve_course(
+            ask("\n请输入需要完成的课程序号或 id（上方[]内的数字）: "), courses
+        )
+        if course is None:
             out("课程序号异常")
             return EXIT_CONFIG
-        if order < 1 or order > len(courses):
-            out("课程序号异常")
-            return EXIT_CONFIG
-        course = courses[order - 1]
 
         out("-" * 51)
         out("获取单元中...")
@@ -431,7 +461,13 @@ def run_accuracy_cli(
             chapter_ids=chapter_ids,
             accuracy=accuracy,
         )
-        summary = run_accuracy(http, config, printer)
+        summary = run_accuracy(
+            http,
+            config,
+            printer,
+            interval=ACCURACY_CHAPTER_INTERVAL,
+            sleep=time.sleep,
+        )
         _print_accuracy_summary(out, summary)
         return EXIT_OK
     except CancelledError:

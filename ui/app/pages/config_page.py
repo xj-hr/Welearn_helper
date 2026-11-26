@@ -25,9 +25,10 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from ..core.contract import RangeParam, TaskConfig, TaskMode
+from ..core.contract import RangeParam, TaskConfig, TaskMode, mask_username
 from ..core.store import TaskStore
 from ..theme import set_letter_spacing
+from core.settings import load_settings, save_settings
 from ..widgets.card import Card
 from ..widgets.mode_card import ModeCard
 
@@ -41,18 +42,25 @@ class ConfigPage(QWidget):
     courses_requested = Signal(str, str)
     units_requested = Signal(str)
     chapters_requested = Signal(str, int)
+    queue_start_requested = Signal()
 
-    def __init__(self, store: TaskStore, parent=None) -> None:
+    def __init__(self, store: TaskStore, parent=None, settings_path=None) -> None:
         super().__init__(parent)
         self.store = store
+        self._settings_path = settings_path
+        self.settings = load_settings(settings_path)
+        self._restore_course_id = self.settings.last_course_id
+        self._restore_unit_index = self.settings.last_unit_index
         self._editable = True
         self._load_error = ""
         self._chapters_loaded = False
         self._pending_chapters = None
         self._build()
         self._wire()
+        self._apply_settings()
         self._apply_param_enabled()
         self._refresh_courses()
+        self._refresh_queue()
 
     # ---- 构建 ----
 
@@ -107,6 +115,9 @@ class ConfigPage(QWidget):
         self.show_password.setText("显示")
         self.show_password.setCheckable(True)
 
+        self.account_combo = QComboBox()
+        self.account_combo.addItem("选择历史账号", "")
+
         password_row = QHBoxLayout()
         password_row.setSpacing(6)
         password_row.addWidget(self.password_edit, 1)
@@ -121,6 +132,8 @@ class ConfigPage(QWidget):
         grid.addLayout(password_row, 1, 1)
         grid.addWidget(self.username_error, 2, 0)
         grid.addWidget(self.password_error, 2, 1)
+        grid.addWidget(QLabel("历史账号"), 3, 0)
+        grid.addWidget(self.account_combo, 3, 1)
         grid.setColumnStretch(0, 1)
         grid.setColumnStretch(1, 1)
 
@@ -341,7 +354,7 @@ class ConfigPage(QWidget):
         self.summary_param = self._summary_row(body, "参数")
 
         note = QLabel(
-            "开始后配置将锁定。暂停只在章节边界生效；正确率任务不支持暂停。"
+            "开始后配置将锁定。暂停在章节边界生效；正确率任务会在下一次请求前暂停。"
             "停止后已提交章节不会回滚。"
         )
         note.setObjectName("Caption")
@@ -349,6 +362,32 @@ class ConfigPage(QWidget):
         body.addSpacing(10)
         body.addWidget(note)
         layout.addWidget(card)
+
+        queue_title = QLabel("TASK QUEUE / 任务队列")
+        queue_title.setObjectName("SectionAside")
+        set_letter_spacing(queue_title, 1.2)
+        layout.addWidget(queue_title)
+
+        self.queue_list = QListWidget()
+        self.queue_list.setMaximumHeight(140)
+        layout.addWidget(self.queue_list)
+
+        queue_actions = QHBoxLayout()
+        queue_actions.setSpacing(8)
+        self.queue_add_button = QPushButton("加入队列")
+        self.queue_start_button = QPushButton("开始队列")
+        queue_actions.addWidget(self.queue_add_button)
+        queue_actions.addWidget(self.queue_start_button)
+        layout.addLayout(queue_actions)
+
+        queue_manage = QHBoxLayout()
+        queue_manage.setSpacing(8)
+        self.queue_remove_button = QPushButton("移除")
+        self.queue_clear_button = QPushButton("清空")
+        queue_manage.addWidget(self.queue_remove_button)
+        queue_manage.addWidget(self.queue_clear_button)
+        queue_manage.addStretch()
+        layout.addLayout(queue_manage)
 
         self.running_hint = QLabel("任务运行中，配置已锁定。")
         self.running_hint.setObjectName("Muted")
@@ -406,6 +445,12 @@ class ConfigPage(QWidget):
         self.username_edit.textChanged.connect(self._refresh_validation)
         self.password_edit.textChanged.connect(self._refresh_validation)
         self.show_password.toggled.connect(self._toggle_password)
+        self.account_combo.currentIndexChanged.connect(self._on_account_selected)
+        self.queue_add_button.clicked.connect(self._enqueue_current)
+        self.queue_start_button.clicked.connect(self.queue_start_requested.emit)
+        self.queue_remove_button.clicked.connect(self._remove_selected_queue)
+        self.queue_clear_button.clicked.connect(self.store.clear_queue)
+        self.store.queue_changed.connect(self._refresh_queue)
 
         self.mode_group.buttonClicked.connect(self._on_mode_changed)
         self.accuracy_fixed_radio.toggled.connect(self._apply_param_enabled)
@@ -455,6 +500,122 @@ class ConfigPage(QWidget):
     def _toggle_advanced(self, checked: bool) -> None:
         self.advanced_panel.setVisible(checked)
         self.advanced_toggle.setArrowType(Qt.DownArrow if checked else Qt.RightArrow)
+
+    # ---- 本地配置与队列 ----
+
+    def _apply_settings(self) -> None:
+        if self.settings.last_username:
+            self.username_edit.setText(self.settings.last_username)
+        if self.settings.last_mode == "time":
+            self.time_card.radio.setChecked(True)
+        else:
+            self.accuracy_card.radio.setChecked(True)
+        self._apply_range(
+            self.accuracy_fixed_radio,
+            self.accuracy_random_radio,
+            self.accuracy_fixed_spin,
+            self.accuracy_min_spin,
+            self.accuracy_max_spin,
+            self.settings.accuracy,
+        )
+        self._apply_range(
+            self.duration_fixed_radio,
+            self.duration_random_radio,
+            self.duration_fixed_spin,
+            self.duration_min_spin,
+            self.duration_max_spin,
+            self.settings.duration,
+        )
+        self._refresh_account_history()
+        self._on_mode_changed()
+
+    def _apply_range(
+        self, fixed_radio, random_radio, fixed_spin, min_spin, max_spin, param
+    ) -> None:
+        fixed_spin.setValue(int(param.fixed))
+        min_spin.setValue(int(param.minimum))
+        max_spin.setValue(int(param.maximum))
+        if param.mode == "random":
+            random_radio.setChecked(True)
+        else:
+            fixed_radio.setChecked(True)
+
+    def _refresh_account_history(self) -> None:
+        current = self.username_edit.text().strip()
+        self.account_combo.blockSignals(True)
+        self.account_combo.clear()
+        self.account_combo.addItem("选择历史账号", "")
+        for name in self.settings.usernames:
+            self.account_combo.addItem(name, name)
+        index = self.account_combo.findData(current)
+        if index >= 0:
+            self.account_combo.setCurrentIndex(index)
+        self.account_combo.blockSignals(False)
+
+    def _on_account_selected(self, *_) -> None:
+        name = self.account_combo.currentData()
+        if not name:
+            return
+        self.username_edit.setText(str(name))
+        self.password_edit.clear()
+
+    def remember_config(self, config: TaskConfig) -> None:
+        self.settings.remember_username(config.username)
+        self.settings.last_mode = config.mode.value
+        self.settings.last_course_id = config.course_id
+        self.settings.last_unit_index = config.unit_index
+        self.settings.accuracy = config.accuracy
+        self.settings.duration = config.duration
+        try:
+            save_settings(self.settings, self._settings_path)
+        except OSError:
+            self.store.add_log("warning", "配置", "本地配置保存失败")
+        self._refresh_account_history()
+
+    def _enqueue_current(self) -> None:
+        config = self.build_config(show_errors=True)
+        if config is None:
+            return
+        self.store.enqueue(config)
+        self.settings.remember_username(config.username)
+        try:
+            save_settings(self.settings, self._settings_path)
+        except OSError:
+            self.store.add_log("warning", "配置", "本地配置保存失败")
+        self._refresh_account_history()
+        self.store.add_log(
+            "info",
+            "队列",
+            "已加入：%s · %s · %s"
+            % (config.course_name or config.course_id, config.unit_label, config.mode.label),
+        )
+
+    def _remove_selected_queue(self) -> None:
+        row = self.queue_list.currentRow()
+        if row >= 0:
+            self.store.remove_queue(row)
+
+    def _refresh_queue(self) -> None:
+        if not hasattr(self, "queue_list"):
+            return
+        self.queue_list.blockSignals(True)
+        self.queue_list.clear()
+        for index, config in enumerate(self.store.queue):
+            text = "%d. %s · %s · %s" % (
+                index + 1,
+                config.course_name or config.course_id,
+                config.unit_label,
+                config.mode.label,
+            )
+            if config.username:
+                text += " · %s" % mask_username(config.username)
+            self.queue_list.addItem(text)
+        self.queue_list.blockSignals(False)
+
+        has_items = bool(self.store.queue)
+        self.queue_start_button.setEnabled(has_items and self._editable)
+        self.queue_remove_button.setEnabled(has_items and self._editable)
+        self.queue_clear_button.setEnabled(has_items and self._editable)
 
     def _on_mode_changed(self, *_) -> None:
         mode = self._current_mode()
@@ -719,6 +880,12 @@ class ConfigPage(QWidget):
             name = str(item.get("name") or "")
             percent = int(item.get("percent") or 0)
             self.course_combo.addItem(f"{name}　完成度 {percent}%", str(item.get("id")))
+        if self._restore_course_id:
+            target = self._restore_course_id
+            self._restore_course_id = ""
+            index = self.course_combo.findData(target)
+            if index >= 0:
+                self.course_combo.setCurrentIndex(index)
         self.course_combo.blockSignals(False)
         self._finish_refresh()
         self.store.add_log("info", "课程", f"已加载 {len(items)} 门课程")
@@ -733,6 +900,12 @@ class ConfigPage(QWidget):
             name = str(item.get("name") or "")
             label = f"{unitname}　{name}".strip()
             self.unit_combo.addItem(label, int(item.get("index") or 0))
+        if self._restore_unit_index:
+            target = self._restore_unit_index
+            self._restore_unit_index = 0
+            index = self.unit_combo.findData(target)
+            if index >= 0:
+                self.unit_combo.setCurrentIndex(index)
         self.unit_combo.blockSignals(False)
         self._refresh_validation()
         self._update_summary()
@@ -867,6 +1040,7 @@ class ConfigPage(QWidget):
             self.username_edit,
             self.password_edit,
             self.show_password,
+            self.account_combo,
             self.accuracy_card,
             self.time_card,
             self.course_combo,
@@ -884,17 +1058,23 @@ class ConfigPage(QWidget):
             self.advanced_toggle,
             self.notify_checkbox,
             self.reset_button,
+            self.queue_add_button,
+            self.queue_list,
         )
         for widget in widgets:
             widget.setEnabled(editable)
         self.running_hint.setVisible(not editable)
         self._apply_param_enabled()
         self._refresh_validation()
+        self._refresh_queue()
 
     def reset(self) -> None:
+        self._restore_course_id = ""
+        self._restore_unit_index = 0
         self.username_edit.clear()
         self.password_edit.clear()
         self.show_password.setChecked(False)
+        self.account_combo.setCurrentIndex(0)
         self.accuracy_card.radio.setChecked(True)
         self.accuracy_fixed_radio.setChecked(True)
         self.accuracy_fixed_spin.setValue(100)
