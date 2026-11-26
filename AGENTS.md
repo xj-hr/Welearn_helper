@@ -36,6 +36,7 @@
 | `README.md` | 新会话交接与状态快照 | 每次任务结束更新「交接快照」与「近期变更」 |
 | `docs/ui-architecture.md` | 架构基线 | 可改，须与代码保持一致 |
 | `docs/defects.md` | 缺陷追踪与修复确认记录 | 状态变更须附命令与输出证据 |
+| `docs/limitations.md` | 限制清单与优化追踪（L 编号） | 新增追加编号不复用；状态变更须附证据 |
 | `requirement.txt` | 现有脚本依赖 | 禁止添加 GUI 依赖 |
 
 ## 3. 命令
