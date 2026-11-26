@@ -46,6 +46,7 @@
 | D17 | P3 | 正确率章节行格式与旧版不同：`detail` 不含正确率数值，旧版为 `正确率:100%  方式1:成功!!!  方式2:成功!!!` | `core/tasks/accuracy.py:114-123`；`core/cli.py:285-287`；`legacy/welearn_accuracy.py:214-240` | 已确认修复 |
 | D18 | P2 | `requirement.txt` 缺 `typing_extensions`；`tls_client 1.0.1` 顶层导入即失败，干净安装与 Docker 镜像不可用 | `requirement.txt`；`tls_client/settings.py:1`；2026-11-26 容器复现 | 已确认修复 |
 | D19 | P3 | 无 PySide6 环境导入 `tests.test_ui_main_window` 抛 `NameError: TaskMode`，UI 用例应为跳过而非报错，导致 CI 单测失败 | `tests/test_ui_main_window.py:8-16`；CI run `45812746333` | 已确认修复 |
+| D20 | P1 | Windows 深色模式下任务配置页中间内容区整块纯黑，控件文字与卡片悬浮在黑底上 | `ui/app/theme.py` `_apply_palette` 与 `QScrollArea` 规则；`tests/test_ui_theme.py` | 已确认修复 |
 
 ## 已修复确认记录
 
@@ -472,3 +473,29 @@ core-ok
 | CI | 修复后 run `45813138898` 结论 `success` |
 
 结论：D19 已确认修复。
+
+### D20 Windows 深色模式滚动区黑底
+
+| 项 | 内容 |
+|---|---|
+| 根因 | `QScrollArea` 视口按调色板 `Base` 自绘背景；Windows 深色模式下 `Base` 为黑色，而 QSS 只把 `QScrollArea` 自身背景设为透明，视口未绘制浅色底 |
+| 修复 | `ui/app/theme.py` 新增 `_apply_palette`，固定 `Window/Base/AlternateBase/Button/Text/ButtonText/Highlight/...` 为浅色；QSS 为 `QStackedWidget`、`QScrollArea` 及其视口容器显式设置 `@surface@` |
+| 回归 | `tests/test_ui_theme.py` 新增 2 项：深色调色板下视口 `Base/Window` 仍为 `#F8F3E7`；样式表包含滚动区浅色规则 |
+| 验证 | 模拟深色调色板 offscreen 渲染主窗口，像素采样内容区 `#f8f3e7`、侧栏 `#fbf8ef`；重新打包 exe 后窗口截图内容区为 `#F8F3E7`，原黑色区域消失 |
+| 限制 | Windows 原生窗口截图的局部像素受 PrintWindow 与窗口超出屏幕影响，未作为判定依据 |
+
+确认证据（2026-11-27，WSL）：
+
+```text
+$ QT_QPA_PLATFORM=offscreen python3 <深色调色板渲染脚本>
+600,400 -> #f8f3e7
+600,700 -> #f8f3e7
+10,700 -> #fbf8ef
+10,770 -> #fbf8ef
+
+$ python3 -m unittest discover -s tests -t .
+Ran 176 tests in 7.373s
+OK (skipped=1)
+```
+
+结论：D20 已确认修复。
