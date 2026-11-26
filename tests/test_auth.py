@@ -1,10 +1,11 @@
 import base64
 import random
 import unittest
+from unittest import mock
 
 from core.auth import LoginPolicy, WelearnSession
 from core.errors import AuthError, NetworkError, PlatformChangedError
-from core.http import HttpClient, LOGIN_URL, PRELOGIN_URL
+from core.http import HttpClient, LOGIN_URL, PRELOGIN_URL, generate_cipher_text
 
 from tests.fakes import EventCollector, FakeResponse, RecordingHttp
 
@@ -112,6 +113,28 @@ class LoginTest(unittest.TestCase):
         )
         with self.assertRaises(PlatformChangedError):
             session.login("u123", "p123")
+
+
+class CipherTextTest(unittest.TestCase):
+    """服务端要求 ts 末两位等于密码字节的异或校验余数。"""
+
+    def assert_aligned(self, t0, password="s3cret!"):
+        with mock.patch("core.http.time.time", return_value=t0 / 1000.0):
+            encoded, timestamp = generate_cipher_text(password)
+        raw = base64.b64decode(encoded).decode("utf-8")
+        prefix, hex_text = raw.split("*")
+        self.assertEqual(int(prefix), timestamp)
+        self.assertEqual(hex_text, password.encode("utf-8").hex())
+
+        value = (timestamp >> 16) & 0xFF
+        for byte in bytes.fromhex(hex_text):
+            value ^= byte
+        self.assertEqual(timestamp % 100, value % 100)
+        self.assertTrue(abs(timestamp - t0) < 100)
+
+    def test_timestamp_alignment(self):
+        for t0 in (1795675344634, 1795675344600, 1795675344699):
+            self.assert_aligned(t0)
 
 
 if __name__ == "__main__":

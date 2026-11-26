@@ -1,6 +1,6 @@
 # 阶段 2：Core API 设计文档
 
-状态：W1–W5 已完成：CLI 与 GUI 均使用 `core`，旧脚本归档到 `legacy/` 供 sidecar 回退；真实账号验证待平台登录恢复
+状态：W1–W5 已完成：CLI 与 GUI 均使用 `core`，旧脚本归档到 `legacy/` 供 sidecar 回退；登录阻塞已解除，待完成真实账号回归与 CLI 逐行比对
 依据：[ui-architecture.md](ui-architecture.md) §7.7、§9 阶段 2，以及 `welearn_time.py`、`welearn_accuracy.py` 现有实现
 约束：运行时含 Dockerfile 的 Python 3.9；core 不得使用 3.10+ 语法，不新增第三方依赖
 
@@ -168,6 +168,8 @@ class HttpClient:
 3. 保留原始重定向打印行为：以 `LogEvent(debug)` 输出，CLI 适配层决定是否显示。
 
 测试注入点：`HttpClient` 接受任意具有 `get/post` 的对象；`tests/fakes.py` 提供 `RecordingHttp`，按顺序记录 `(method, url, params, data, headers)`。
+
+`generate_cipher_text` 的时间戳必须为 `int(t0 / 100) * 100 + remainder`，与 `common.js` 中的 `Math.floor(T0 / 100) * 100 + remainder` 对齐；服务端校验 `ts % 100` 等于该余数，否则返回 `code=-1, msg="请求参数无效"`。
 
 ### 3.6 `core/auth.py`
 
@@ -397,6 +399,6 @@ CLI 的事件转 `print` 需逐条对齐现有文案（含 `printline()` 的 51 
 |---|---|
 | 全量测试 | 95 个通过（63 core / CLI + 32 UI） |
 | WSLg 验收 | 通过：MainWindow + CoreRunner + 假会话，四页截图与任务完成态正常 |
-| 真实登录 | 阻塞：平台返回 `code=-1, msg="请求参数无效"`，core 与原始脚本均受影响 |
+| 真实登录 | 已解除阻塞：根因为 `generate_cipher_text` 取整括号错误（`ts` 与校验余数不一致），修复后实测登录返回 `code=0`；core 与 `legacy/` 同步修正 |
 | CLI 离线对比 | 主流程一致（登录、课程/单元列表、提示语、章节行、已学/将学、错误汇总、退出码）；已知差异为旧版每秒心跳行与空行数量 |
 | sidecar 回退 | 空配置探针返回 `CONFIG_INVALID`、退出码 2 |

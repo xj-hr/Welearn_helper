@@ -49,7 +49,7 @@ def generate_cipher_text(password):
     for byte in P:
         V ^= byte
     remainder = V % 100
-    T1 = int((T0 / 100) * 100 + remainder)
+    T1 = int(T0 / 100) * 100 + remainder
     P1 = to_hex_byte_array(P)
     S = f"{T1}*" + P1
     S_encoded = S.encode('utf-8')

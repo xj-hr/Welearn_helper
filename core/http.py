@@ -35,7 +35,7 @@ def generate_cipher_text(password: str) -> Tuple[str, int]:
     for byte in payload:
         value ^= byte
     remainder = value % 100
-    t1 = int((t0 / 100) * 100 + remainder)
+    t1 = int(t0 / 100) * 100 + remainder
     hex_text = to_hex_byte_array(payload)
     raw = "{}*{}".format(t1, hex_text).encode("utf-8")
     encoded = base64.b64encode(raw).decode("utf-8")
