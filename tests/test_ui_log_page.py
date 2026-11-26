@@ -1,0 +1,61 @@
+import unittest
+
+from tests.qt_support import HAS_QT, ensure_app
+
+if HAS_QT:
+    from app.core.store import TaskStore
+    from app.pages.log_page import LogPage
+    from app.theme import COLORS
+
+
+@unittest.skipUnless(HAS_QT, "PySide6 未安装")
+class LogPageTest(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.app = ensure_app()
+
+    def setUp(self):
+        self.store = TaskStore()
+        self.page = LogPage(self.store)
+
+    def tearDown(self):
+        self.page.deleteLater()
+        self.store.deleteLater()
+        self.app.processEvents()
+
+    def test_empty_state(self):
+        self.assertEqual(self.page.stack.currentIndex(), 0)
+        self.assertIn("共 0 条", self.page.count_label.text())
+
+    def test_rows_and_level_filter(self):
+        self.store.add_log("info", "登录", "开始登录")
+        self.store.add_log("success", "登录", "登录成功")
+        self.store.add_log("warning", "任务", "请求暂停")
+        self.store.add_log("error", "章节", "学习数据不正确")
+
+        self.assertEqual(self.page.table.rowCount(), 4)
+        self.assertIn("共 4 条", self.page.count_label.text())
+
+        self.page.level_combo.setCurrentIndex(
+            self.page.level_combo.findData("error")
+        )
+        self.assertEqual(self.page.table.rowCount(), 1)
+        self.assertEqual(self.page.table.item(0, 3).text(), "学习数据不正确")
+
+    def test_level_color_tokens(self):
+        self.store.add_log("success", "任务", "完成")
+        self.page.level_combo.setCurrentIndex(
+            self.page.level_combo.findData("success")
+        )
+        color = self.page.table.item(0, 1).foreground().color().name().upper()
+        self.assertEqual(color, COLORS["success"].upper())
+
+    def test_search_filter(self):
+        self.store.add_log("info", "课程", "已加载 3 门课程")
+        self.store.add_log("info", "任务", "准备启动")
+        self.page.search_edit.setText("课程")
+        self.assertEqual(self.page.table.rowCount(), 1)
+
+
+if __name__ == "__main__":
+    unittest.main()

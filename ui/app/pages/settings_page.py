@@ -16,6 +16,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from ..theme import COLORS
 from ..widgets.card import Card
 
 APP_VERSION = "0.4.0"
@@ -45,19 +46,36 @@ class SettingsPage(QWidget):
         root.addWidget(scroll)
 
         container = QWidget()
-        content = QVBoxLayout(container)
-        content.setContentsMargins(24, 20, 24, 24)
-        content.setSpacing(16)
+        content = QHBoxLayout(container)
+        content.setContentsMargins(32, 18, 28, 24)
+        content.setSpacing(34)
         scroll.setWidget(container)
 
-        content.addWidget(self._build_storage_card())
-        content.addWidget(self._build_security_card())
-        content.addWidget(self._build_compliance_card())
-        content.addWidget(self._build_about_card())
-        content.addStretch()
+        left = QVBoxLayout()
+        left.setSpacing(14)
+        left.addWidget(self._build_storage_card())
+        left.addWidget(self._build_security_card())
+        left.addWidget(self._build_compliance_card())
+        left.addStretch()
+        content.addLayout(left, 1)
+
+        right_wrap = QWidget()
+        right_wrap.setFixedWidth(320)
+        right = QVBoxLayout(right_wrap)
+        right.setContentsMargins(0, 0, 0, 0)
+        right.setSpacing(14)
+        right.addWidget(self._build_about_card())
+        right.addWidget(self._build_colophon())
+        right.addStretch()
+        content.addWidget(right_wrap)
 
     def _build_storage_card(self) -> Card:
-        card = Card("存储", "配置文件与日志均保存在本机，不上传。")
+        card = Card(
+            "存储",
+            "配置文件与日志均保存在本机，不上传。",
+            index="06",
+            aside="Storage",
+        )
 
         data_dir = app_data_dir()
         log_dir = data_dir / "logs"
@@ -65,7 +83,7 @@ class SettingsPage(QWidget):
         card.add_layout(self._path_row("配置目录", data_dir))
         card.add_layout(self._path_row("日志目录", log_dir))
 
-        note = QLabel("骨架阶段尚未写入磁盘，目录将在阶段一启用。")
+        note = QLabel("当前版本日志仅保存在内存中，尚未写入磁盘。")
         note.setObjectName("Muted")
         card.add_widget(note)
         return card
@@ -92,7 +110,7 @@ class SettingsPage(QWidget):
         return row
 
     def _build_security_card(self) -> Card:
-        card = Card("安全与隐私")
+        card = Card("安全与隐私", index="07", aside="Privacy")
         for text in (
             "· 默认不保存密码，仅在本次运行的内存中持有，任务结束后清除。",
             "· 「记住密码」需要系统凭据库支持，骨架阶段未实现。",
@@ -103,7 +121,7 @@ class SettingsPage(QWidget):
         return card
 
     def _build_compliance_card(self) -> Card:
-        card = Card("合规与免责")
+        card = Card("合规与免责", index="08", aside="Compliance")
         for text in (
             "· 本工具通过自动化请求模拟学习行为，可能违反平台用户协议。",
             "· 可能导致账号受限、学习记录无效等后果，由使用者自行承担。",
@@ -115,25 +133,34 @@ class SettingsPage(QWidget):
         return card
 
     def _build_about_card(self) -> Card:
-        card = Card("关于")
+        card = Card("关于", index="09", aside="Colophon")
         card.add_widget(self._paragraph(f"Welearn Helper {APP_VERSION}"))
 
+        link_style = 'style="color:%s;text-decoration:none;"' % COLORS["brand_primary"]
         upstream = QLabel(
-            f'上游项目：<a href="{UPSTREAM_URL}">{UPSTREAM_URL}</a>'
+            f'上游项目：<a {link_style} href="{UPSTREAM_URL}">{UPSTREAM_URL}</a>'
         )
         upstream.setOpenExternalLinks(True)
         upstream.setObjectName("Caption")
         card.add_widget(upstream)
 
         maintainer = QLabel(
-            f'维护仓库：<a href="{MAINTAINER_URL}">{MAINTAINER_URL}</a>'
+            f'维护仓库：<a {link_style} href="{MAINTAINER_URL}">{MAINTAINER_URL}</a>'
         )
         maintainer.setOpenExternalLinks(True)
         maintainer.setObjectName("Caption")
         card.add_widget(maintainer)
 
         card.add_widget(self._paragraph("许可：GPLv3（沿用上游声明）"))
-        card.add_widget(self._paragraph("界面：PySide6，骨架阶段仅演示交互，不联网。"))
+        card.add_widget(self._paragraph("界面：PySide6，通过本地适配进程执行自动化任务。"))
+        return card
+
+    def _build_colophon(self) -> QWidget:
+        card = Card()
+        seal = QLabel("仅供学习\n请遵守平台使用条款")
+        seal.setAlignment(Qt.AlignCenter)
+        seal.setObjectName("Muted")
+        card.add_widget(seal)
         return card
 
     def _paragraph(self, text: str) -> QLabel:

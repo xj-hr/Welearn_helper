@@ -1,0 +1,120 @@
+import unittest
+
+from tests.qt_support import HAS_QT, ensure_app
+
+if HAS_QT:
+    from app.core.contract import TaskMode
+    from app.core.store import TaskStore
+    from app.pages.config_page import ConfigPage
+
+COURSES = [
+    {"id": "295", "name": "全新版大学英语视听说教程3", "percent": 25},
+    {"id": "296", "name": "全新版大学英语视听说教程2", "percent": 100},
+]
+UNITS = [
+    {"index": 1, "unitname": "Unit 01", "name": "Bringing Dreams to Life", "visible": True},
+    {"index": 2, "unitname": "Unit 02", "name": "Say It Your Way", "visible": True},
+]
+
+
+@unittest.skipUnless(HAS_QT, "PySide6 未安装")
+class ConfigPageTest(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.app = ensure_app()
+
+    def setUp(self):
+        self.store = TaskStore()
+        self.page = ConfigPage(self.store)
+        self.page.blockSignals(True)
+
+    def tearDown(self):
+        self.page.blockSignals(False)
+        self.page.deleteLater()
+        self.store.deleteLater()
+        self.app.processEvents()
+
+    def fill_account(self):
+        self.page.username_edit.setText("20230001")
+        self.page.password_edit.setText("test-pass")
+
+    def load_target(self):
+        self.page.set_courses(COURSES)
+        self.page.set_units(UNITS)
+
+    # ---- 摘要卡 ----
+
+    def test_summary_defaults(self):
+        self.assertEqual(self.page.summary_type.text(), "完成度与正确率")
+        self.assertEqual(self.page.summary_param.text(), "100% · 固定")
+        self.assertEqual(self.page.summary_course.text(), "—")
+
+    def test_summary_updates_with_target_and_mode(self):
+        self.load_target()
+        self.assertEqual(self.page.summary_course.text(), "全新版大学英语视听说教程3")
+
+        self.page.unit_combo.setCurrentIndex(2)
+        self.assertIn("Unit 02", self.page.summary_unit.text())
+
+        self.page.time_card.radio.setChecked(True)
+        self.page._on_mode_changed()
+        self.assertEqual(self.page.summary_type.text(), "学习时长")
+        self.assertEqual(self.page.summary_param.text(), "30 秒 · 固定")
+
+        self.page.duration_fixed_spin.setValue(45)
+        self.assertEqual(self.page.summary_param.text(), "45 秒 · 固定")
+
+        self.page.duration_random_radio.setChecked(True)
+        self.assertIn("随机", self.page.summary_param.text())
+
+    # ---- 校验与配置 ----
+
+    def test_start_button_requires_account_and_course(self):
+        self.assertFalse(self.page.start_button.isEnabled())
+
+        self.fill_account()
+        self.assertFalse(self.page.start_button.isEnabled())
+
+        self.page.set_courses(COURSES)
+        self.assertTrue(self.page.start_button.isEnabled())
+
+        self.page.password_edit.clear()
+        self.assertFalse(self.page.start_button.isEnabled())
+
+    def test_build_config(self):
+        self.fill_account()
+        self.load_target()
+        self.page.unit_combo.setCurrentIndex(2)
+        self.page.time_card.radio.setChecked(True)
+        self.page._on_mode_changed()
+        self.page.duration_fixed_spin.setValue(10)
+
+        config = self.page.build_config(show_errors=True)
+        self.assertIsNotNone(config)
+        self.assertEqual(config.mode, TaskMode.TIME)
+        self.assertEqual(config.course_id, "295")
+        self.assertEqual(config.unit_index, 2)
+        self.assertEqual(config.duration.fixed, 10)
+
+    def test_build_config_blocks_invalid_input(self):
+        self.assertIsNone(self.page.build_config(show_errors=True))
+
+    def test_invalid_random_range(self):
+        self.fill_account()
+        self.page.set_courses(COURSES)
+        self.page.time_card.radio.setChecked(True)
+        self.page._on_mode_changed()
+        self.page.duration_random_radio.setChecked(True)
+        self.page.duration_min_spin.setValue(60)
+        self.page.duration_max_spin.setValue(10)
+
+        self.assertIsNone(self.page.build_config(show_errors=True))
+        self.assertTrue(self.page.param_error.isVisibleTo(self.page))
+
+    def test_units_loading_placeholder(self):
+        self.page.set_courses(COURSES)
+        self.assertIn("加载中", self.page.unit_combo.currentText())
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -1,6 +1,8 @@
-"""主窗口：侧边导航、全局状态区与页面栈。"""
+"""主窗口：书脊式导航、刊头状态区与页面栈。"""
 
 from __future__ import annotations
+
+from datetime import datetime
 
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
@@ -23,9 +25,23 @@ from .pages.config_page import ConfigPage
 from .pages.log_page import LogPage
 from .pages.monitor_page import MonitorPage
 from .pages.settings_page import APP_VERSION, SettingsPage
+from .theme import COLORS, set_letter_spacing
 from .widgets.status_badge import StatusBadge
 
 PAGE_TITLES = ("任务配置", "运行监控", "运行日志", "设置与关于")
+PAGE_TITLE_HTML = (
+    '任务<font color="%s">配置</font>' % COLORS["brand_primary"],
+    '运行<font color="%s">监控</font>' % COLORS["brand_primary"],
+    '运行<font color="%s">日志</font>' % COLORS["brand_primary"],
+    '设置<font color="%s">与关于</font>' % COLORS["brand_primary"],
+)
+PAGE_KICKERS = (
+    "TASK CONFIGURATION",
+    "LIVE MONITOR",
+    "RUN JOURNAL",
+    "SETTINGS & COLOPHON",
+)
+WEEKDAYS = "一二三四五六日"
 
 STARTABLE_STATES = {
     TaskState.IDLE,
@@ -55,8 +71,8 @@ class MainWindow(QMainWindow):
     def __init__(self) -> None:
         super().__init__()
         self.setWindowTitle("Welearn Helper")
-        self.resize(1100, 760)
-        self.setMinimumSize(960, 620)
+        self.resize(1180, 780)
+        self.setMinimumSize(1040, 660)
 
         self.store = TaskStore(self)
         self.client = SidecarClient(self)
@@ -83,26 +99,44 @@ class MainWindow(QMainWindow):
     def _build_sidebar(self) -> QWidget:
         sidebar = QWidget()
         sidebar.setObjectName("Sidebar")
-        sidebar.setFixedWidth(208)
+        sidebar.setFixedWidth(236)
 
         layout = QVBoxLayout(sidebar)
-        layout.setContentsMargins(16, 20, 16, 16)
+        layout.setContentsMargins(20, 24, 20, 18)
         layout.setSpacing(4)
 
-        brand = QLabel("Welearn Helper")
+        brand_row = QHBoxLayout()
+        brand_row.setSpacing(10)
+        brand_text = QVBoxLayout()
+        brand_text.setSpacing(3)
+        brand = QLabel("学务手账")
         brand.setObjectName("Brand")
-        subtitle = QLabel("学习任务控制台")
-        subtitle.setObjectName("Caption")
+        subtitle = QLabel("WELEARN HELPER")
+        subtitle.setObjectName("BrandSub")
+        set_letter_spacing(subtitle, 1.8)
+        brand_text.addWidget(brand)
+        brand_text.addWidget(subtitle)
+        brand_row.addLayout(brand_text, 1)
 
-        layout.addWidget(brand)
-        layout.addWidget(subtitle)
-        layout.addSpacing(16)
+        seal = QLabel("自习")
+        seal.setObjectName("Seal")
+        seal.setFixedSize(42, 42)
+        seal.setAlignment(Qt.AlignCenter)
+        brand_row.addWidget(seal, 0, Qt.AlignTop)
+        layout.addLayout(brand_row)
+        layout.addSpacing(20)
+
+        nav_label = QLabel("INDEX / 目录")
+        nav_label.setObjectName("Kicker")
+        set_letter_spacing(nav_label, 1.6)
+        layout.addWidget(nav_label)
+        layout.addSpacing(6)
 
         self.nav_group = QButtonGroup(self)
         self.nav_group.setExclusive(True)
         self.nav_buttons: list[QPushButton] = []
         for index, title in enumerate(PAGE_TITLES):
-            button = QPushButton(title)
+            button = QPushButton("%02d    %s" % (index + 1, title))
             button.setObjectName("NavButton")
             button.setCheckable(True)
             button.setCursor(Qt.PointingHandCursor)
@@ -112,8 +146,16 @@ class MainWindow(QMainWindow):
             self.nav_buttons.append(button)
 
         layout.addStretch()
-        version = QLabel(f"v{APP_VERSION}")
-        version.setObjectName("Muted")
+
+        note = QLabel("凭据仅保存在本次运行的内存中，任务结束后清除，不写入磁盘。")
+        note.setObjectName("SpineNote")
+        note.setWordWrap(True)
+        layout.addWidget(note)
+        layout.addSpacing(8)
+
+        version = QLabel("V %s · STUDY LEDGER" % APP_VERSION)
+        version.setObjectName("FootlineLabel")
+        set_letter_spacing(version, 1.0)
         layout.addWidget(version)
         return sidebar
 
@@ -125,22 +167,43 @@ class MainWindow(QMainWindow):
 
         header = QWidget()
         header.setObjectName("Header")
-        header.setFixedHeight(56)
         header_layout = QHBoxLayout(header)
-        header_layout.setContentsMargins(24, 0, 24, 0)
-        header_layout.setSpacing(10)
+        header_layout.setContentsMargins(32, 18, 32, 14)
+        header_layout.setSpacing(24)
 
-        self.page_title = QLabel(PAGE_TITLES[0])
+        title_block = QVBoxLayout()
+        title_block.setSpacing(3)
+
+        self.kicker = QLabel(PAGE_KICKERS[0])
+        self.kicker.setObjectName("Kicker")
+        set_letter_spacing(self.kicker, 2.4)
+        title_block.addWidget(self.kicker)
+
+        self.page_title = QLabel(PAGE_TITLE_HTML[0])
         self.page_title.setObjectName("PageTitle")
-        header_layout.addWidget(self.page_title)
-        header_layout.addStretch()
+        self.page_title.setTextFormat(Qt.RichText)
+        title_block.addWidget(self.page_title)
+
+        today = datetime.now()
+        dateline = QLabel(
+            "%d 年 %d 月 %d 日 · 周%s"
+            % (today.year, today.month, today.day, WEEKDAYS[today.weekday()])
+        )
+        dateline.setObjectName("Dateline")
+        set_letter_spacing(dateline, 0.8)
+        title_block.addWidget(dateline)
+        header_layout.addLayout(title_block, 1)
+
+        actions = QHBoxLayout()
+        actions.setSpacing(8)
+        actions.setAlignment(Qt.AlignBottom)
 
         self.account_chip = QLabel("账号 未配置")
         self.account_chip.setObjectName("AccountChip")
-        header_layout.addWidget(self.account_chip)
+        actions.addWidget(self.account_chip)
 
         self.status_badge = StatusBadge()
-        header_layout.addWidget(self.status_badge)
+        actions.addWidget(self.status_badge)
 
         self.start_button = QPushButton("开始任务")
         self.start_button.setObjectName("Primary")
@@ -154,8 +217,8 @@ class MainWindow(QMainWindow):
             self.resume_button,
             self.stop_button,
         ):
-            header_layout.addWidget(button)
-
+            actions.addWidget(button)
+        header_layout.addLayout(actions)
         outer.addWidget(header)
 
         self.header_progress = QProgressBar()
@@ -178,7 +241,27 @@ class MainWindow(QMainWindow):
         ):
             self.stack.addWidget(page)
         outer.addWidget(self.stack, 1)
+        outer.addWidget(self._build_footline())
         return area
+
+    def _build_footline(self) -> QWidget:
+        footline = QWidget()
+        footline.setObjectName("Footline")
+        footline.setFixedHeight(32)
+        layout = QHBoxLayout(footline)
+        layout.setContentsMargins(32, 0, 32, 0)
+
+        edition = QLabel("WELEARN HELPER · STUDY LEDGER EDITION")
+        edition.setObjectName("FootlineLabel")
+        set_letter_spacing(edition, 1.2)
+        layout.addWidget(edition)
+        layout.addStretch()
+
+        note = QLabel("仅供学习 · 请遵守平台使用条款")
+        note.setObjectName("FootlineLabel")
+        set_letter_spacing(note, 0.8)
+        layout.addWidget(note)
+        return footline
 
     # ---- 信号 ----
 
@@ -217,7 +300,8 @@ class MainWindow(QMainWindow):
 
     def _switch_page(self, index: int) -> None:
         self.stack.setCurrentIndex(index)
-        self.page_title.setText(PAGE_TITLES[index])
+        self.page_title.setText(PAGE_TITLE_HTML[index])
+        self.kicker.setText(PAGE_KICKERS[index])
         self.nav_buttons[index].setChecked(True)
 
     def _apply_state(self, state: TaskState) -> None:

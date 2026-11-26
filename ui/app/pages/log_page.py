@@ -26,6 +26,7 @@ from PySide6.QtWidgets import (
 
 from ..core.contract import LogRecord
 from ..core.store import TaskStore
+from ..theme import COLORS, mono_font
 
 LEVEL_OPTIONS = (
     ("全部级别", ""),
@@ -43,10 +44,10 @@ LEVEL_LABELS = {
 }
 
 LEVEL_COLORS = {
-    "info": "#5B6472",
-    "success": "#16A34A",
-    "warning": "#B45309",
-    "error": "#DC2626",
+    "info": COLORS["text_muted"],
+    "success": COLORS["success"],
+    "warning": COLORS["warning"],
+    "error": COLORS["danger"],
 }
 
 
@@ -62,7 +63,7 @@ class LogPage(QWidget):
 
     def _build(self) -> None:
         root = QVBoxLayout(self)
-        root.setContentsMargins(24, 20, 24, 20)
+        root.setContentsMargins(32, 18, 32, 20)
         root.setSpacing(12)
 
         toolbar = QHBoxLayout()
@@ -122,12 +123,15 @@ class LogPage(QWidget):
         self.table.setShowGrid(False)
         self.table.setEditTriggers(QAbstractItemView.NoEditTriggers)
         self.table.setSelectionBehavior(QAbstractItemView.SelectRows)
+        self.table.setAlternatingRowColors(False)
 
         header = self.table.horizontalHeader()
         header.resizeSection(0, 84)
         header.resizeSection(1, 56)
         header.resizeSection(2, 76)
         header.setStretchLastSection(True)
+        header.setDefaultAlignment(Qt.AlignLeft | Qt.AlignVCenter)
+        self.table.verticalHeader().setDefaultSectionSize(38)
         return self.table
 
     def _connect(self) -> None:
@@ -162,11 +166,14 @@ class LogPage(QWidget):
         self.table.insertRow(row)
 
         time_item = QTableWidgetItem(record.ts.strftime("%H:%M:%S"))
-        time_item.setForeground(QColor("#8A94A6"))
+        time_item.setForeground(QColor(COLORS["text_muted"]))
+        time_item.setFont(mono_font(9))
         level_item = QTableWidgetItem(LEVEL_LABELS.get(record.level, record.level))
-        level_item.setForeground(QColor(LEVEL_COLORS.get(record.level, "#1B1F24")))
+        level_item.setForeground(QColor(LEVEL_COLORS.get(record.level, COLORS["text_primary"])))
+        level_item.setFont(mono_font(9))
         source_item = QTableWidgetItem(record.source)
-        source_item.setForeground(QColor("#5B6472"))
+        source_item.setForeground(QColor(COLORS["text_muted"]))
+        source_item.setFont(mono_font(9))
         message_item = QTableWidgetItem(record.message)
 
         self.table.setItem(row, 0, time_item)

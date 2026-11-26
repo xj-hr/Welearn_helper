@@ -8,6 +8,7 @@ from PySide6.QtCore import Qt, Signal
 from PySide6.QtWidgets import QFrame, QLabel, QRadioButton, QVBoxLayout, QWidget
 
 from ..core.contract import TaskMode
+from ..theme import display_font
 
 
 class ModeCard(QFrame):
@@ -27,10 +28,11 @@ class ModeCard(QFrame):
         self.setProperty("selected", False)
 
         layout = QVBoxLayout(self)
-        layout.setContentsMargins(12, 10, 12, 10)
-        layout.setSpacing(4)
+        layout.setContentsMargins(14, 12, 14, 12)
+        layout.setSpacing(6)
 
         self.radio = QRadioButton(title)
+        self.radio.setFont(display_font(12))
         layout.addWidget(self.radio)
 
         desc = QLabel(description)

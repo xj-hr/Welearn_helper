@@ -33,6 +33,7 @@ from ..core.contract import (
     TaskState,
 )
 from ..core.store import TaskStore
+from ..theme import COLORS
 from ..widgets.card import Card, StatCard
 
 CHAPTER_STATUS = {
@@ -45,12 +46,12 @@ CHAPTER_STATUS = {
 }
 
 STATUS_COLOR = {
-    "running": "#2563EB",
-    "success": "#16A34A",
-    "failed": "#DC2626",
-    "cancelled": "#8A94A6",
-    "pending": "#8A94A6",
-    "skipped": "#8A94A6",
+    "running": COLORS["accent"],
+    "success": COLORS["success"],
+    "failed": COLORS["danger"],
+    "cancelled": COLORS["text_muted"],
+    "pending": COLORS["text_muted"],
+    "skipped": COLORS["text_muted"],
 }
 
 
@@ -88,7 +89,7 @@ class MonitorPage(QWidget):
     def _build_empty(self) -> QWidget:
         page = QWidget()
         layout = QVBoxLayout(page)
-        layout.setContentsMargins(24, 24, 24, 24)
+        layout.setContentsMargins(32, 24, 32, 24)
 
         layout.addStretch()
         title = QLabel("尚无运行中的任务")
@@ -116,17 +117,19 @@ class MonitorPage(QWidget):
     def _build_content(self) -> QWidget:
         page = QWidget()
         layout = QVBoxLayout(page)
-        layout.setContentsMargins(24, 20, 24, 20)
-        layout.setSpacing(16)
+        layout.setContentsMargins(32, 18, 32, 20)
+        layout.setSpacing(14)
 
         stats = QHBoxLayout()
-        stats.setSpacing(12)
-        self.status_stat = StatCard("状态", "—")
-        self.progress_stat = StatCard("进度", "0 / 0")
-        self.result_stat = StatCard("成功 / 失败", "0 / 0")
-        self.elapsed_stat = StatCard("已运行", "00:00:00")
-        for card in (self.status_stat, self.progress_stat, self.result_stat, self.elapsed_stat):
+        stats.setSpacing(0)
+        self.status_stat = StatCard("STATUS / 状态", "—")
+        self.progress_stat = StatCard("PROGRESS / 进度", "0 / 0")
+        self.result_stat = StatCard("RESULT / 成功 · 失败", "0 / 0")
+        self.elapsed_stat = StatCard("ELAPSED / 已运行", "00:00:00")
+        cards = (self.status_stat, self.progress_stat, self.result_stat, self.elapsed_stat)
+        for card in cards:
             stats.addWidget(card, 1)
+        cards[-1].set_last(True)
         layout.addLayout(stats)
 
         layout.addWidget(self._build_info_card())
@@ -136,10 +139,10 @@ class MonitorPage(QWidget):
         return page
 
     def _build_info_card(self) -> Card:
-        card = Card("当前任务")
+        card = Card("当前任务", aside="Summary")
         grid = QGridLayout()
-        grid.setHorizontalSpacing(12)
-        grid.setVerticalSpacing(6)
+        grid.setHorizontalSpacing(16)
+        grid.setVerticalSpacing(4)
 
         self.info_type = self._value_label()
         self.info_course = self._value_label()
@@ -164,11 +167,12 @@ class MonitorPage(QWidget):
         return card
 
     def _build_chapters_card(self) -> Card:
-        card = Card("章节明细")
+        card = Card("章节明细", index="05", aside="Chapter Ledger")
 
         toolbar = QHBoxLayout()
         toolbar.setSpacing(10)
         self.progress_bar = QProgressBar()
+        self.progress_bar.setObjectName("ChapterProgress")
         self.progress_bar.setTextVisible(False)
         self.progress_bar.setRange(0, 1)
         self.progress_bar.setValue(0)
@@ -189,18 +193,19 @@ class MonitorPage(QWidget):
         self.table.setEditTriggers(QAbstractItemView.NoEditTriggers)
         self.table.setSelectionBehavior(QAbstractItemView.SelectRows)
         self.table.setAlternatingRowColors(False)
-
         header = self.table.horizontalHeader()
         header.setSectionResizeMode(0, QHeaderView.Stretch)
         header.setSectionResizeMode(1, QHeaderView.ResizeToContents)
         header.setSectionResizeMode(2, QHeaderView.ResizeToContents)
-        header.setSectionResizeMode(3, QHeaderView.Stretch)
+        header.setSectionResizeMode(3, QHeaderView.ResizeToContents)
+        header.setDefaultAlignment(Qt.AlignLeft | Qt.AlignVCenter)
+        self.table.verticalHeader().setDefaultSectionSize(40)
 
         card.add_widget(self.table)
         return card
 
     def _build_error_card(self) -> Card:
-        card = Card("错误摘要")
+        card = Card("错误摘要", index="06", aside="Errors")
         self.error_empty = QLabel("暂无错误")
         self.error_empty.setObjectName("Muted")
         self.error_list = QListWidget()

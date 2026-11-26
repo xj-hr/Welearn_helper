@@ -486,39 +486,48 @@ Welearn Helper
 
 ### 6.1 设计令牌
 
+视觉基线：编辑部纸感 / Study Ledger，交互预览见 [ui-redesign-preview.html](ui-redesign-preview.html)。Qt 实现以 `ui/app/theme.py` 为唯一来源。
+
 **颜色**
 
 | 令牌 | 值 | 用途 |
 |---|---|---|
-| `bg/base` | `#F6F7F9` | 窗口背景 |
-| `bg/surface` | `#FFFFFF` | 卡片、表格、输入框 |
-| `bg/subtle` | `#EEF1F5` | 表头、悬停、只读区 |
-| `border/default` | `#E3E6EB` | 分隔线、输入框边框 |
-| `border/strong` | `#CBD2DC` | 聚焦前强调 |
-| `text/primary` | `#1B1F24` | 正文、标题 |
-| `text/secondary` | `#5B6472` | 说明文字 |
-| `text/muted` | `#8A94A6` | 占位、时间戳 |
-| `brand/primary` | `#2563EB` | 主按钮、选中态、链接 |
-| `brand/hover` | `#1D4ED8` | 主按钮悬停 |
-| `brand/soft` | `#E8EFFD` | 选中背景 |
-| `state/success` | `#16A34A` | 成功 |
-| `state/warning` | `#D97706` | 警告、暂停 |
-| `state/danger` | `#DC2626` | 错误、停止 |
-| `state/info` | `#0891B2` | 运行中 |
-| `state/idle` | `#8A94A6` | 空闲 |
+| `bg/base` | `#EFE7D6` | 窗口背景、纸面底色 |
+| `bg/surface` | `#F8F3E7` | 主内容纸面 |
+| `bg/raised` | `#FBF8EF` | 侧栏、摘要卡、选中卡片 |
+| `bg/subtle` | `#F0E9DA` | 次级底色 |
+| `border/default` | `#D9CDB6` | 分隔线、表格行线 |
+| `border/strong` | `#B7A88B` | 输入框下划线、强调边框 |
+| `text/primary` | `#1C1914` | 正文、标题 |
+| `text/secondary` | `#494236` | 说明文字 |
+| `text/muted` | `#857A67` | 占位、时间戳、英文旁注 |
+| `brand/primary` | `#A83226` | 朱砂红：主按钮、选中态、编号、链接 |
+| `brand/hover` | `#7F241B` | 主按钮悬停 |
+| `brand/soft` | `#F3E4DF` | 选中背景 |
+| `state/success` | `#3C6549` | 成功 |
+| `state/warning` | `#9A6C22` | 警告、暂停 |
+| `state/danger` | `#A83226` | 错误、停止 |
+| `state/info` | `#4A5D73` | 信息 |
+| `state/idle` | `#857A67` | 空闲 |
 
 **字号与字重**
 
 | 令牌 | 值 | 用途 |
 |---|---|---|
-| `font/display` | 24px / 600 | 页面主标题（可选） |
-| `font/title` | 18px / 600 | 页面标题 |
-| `font/section` | 14px / 600 | 卡片标题 |
+| `font/page-title` | 27px / 600 | 页头主标题，标题后半段使用 `brand/primary` |
+| `font/brand` | 22px / 600 | 侧栏品牌「学务手账」 |
+| `font/section` | 13px / 600 | 分节标题 |
 | `font/body` | 13px / 400 | 正文、表格 |
-| `font/caption` | 12px / 400 | 说明、时间戳 |
-| `font/mono` | 12px / 400 | 日志、章节 ID |
+| `font/caption` | 12px / 400 | 说明、提示 |
+| `font/mono` | 8–22px | 编号、统计数值、时间、英文旁注 |
 
-字体族优先级：`Microsoft YaHei UI` → `Noto Sans CJK SC` → `PingFang SC` → 系统默认。实现时通过 `QFontDatabase` 检测可用字体，不硬编码单一字体。
+字体族优先级（通过 `QFontDatabase` 检测，不硬编码单一字体）：
+
+1. 标题：`Fraunces` → `SimSun` → `Songti SC` → `DejaVu Serif`
+2. 正文：`Microsoft YaHei UI` → `Microsoft YaHei` → `Noto Sans CJK SC` → `DejaVu Sans`
+3. 等宽：`IBM Plex Mono` → `Consolas` → `DejaVu Sans Mono`
+
+Linux/WSL 需安装中文字体（微软雅黑、宋体），否则中文会显示为方框。
 
 **间距（4 的倍数）**
 
@@ -535,31 +544,31 @@ Welearn Helper
 
 | 令牌 | 值 | 用途 |
 |---|---|---|
-| `radius/sm` | 4px | 输入框、标签 |
-| `radius/md` | 8px | 按钮、卡片 |
-| `radius/lg` | 12px | 对话框、大卡片 |
-| `border/width` | 1px | 默认边框 |
+| `radius/*` | 0 | 全部直角，保持纸面与账页的硬边 |
+| `border/default` | 1px | 输入框下划线、表格行线 |
+| `border/section` | 2px `text/primary` | 分节顶部横线 |
+| `border/accent` | 3px `brand/primary` | 摘要卡顶线、选中导航左标 |
 
 **控件尺寸**
 
 | 元素 | 高度 |
 |---|---|
-| 主按钮 | 36px |
-| 次按钮 / 输入框 / 下拉 | 32px |
-| 表格行 | 32px |
-| 导航项 | 36px |
-| Header | 56px |
-| 侧边栏宽度 | 208px |
+| 主按钮 | 34px |
+| 次按钮 / 输入框 / 下拉 | 30px |
+| 表格行 | 40px |
+| 导航项 | 34px |
+| Header | 自适应（约 104px，含刊头三行） |
+| 侧边栏宽度 | 236px |
 
 ### 6.2 组件清单
 
 | 组件 | 用途 | 关键状态 |
 |---|---|---|
 | `StatusBadge` | 状态徽章 | 11 种状态色，文本 + 圆点 |
-| `Card` | 内容分组容器 | 默认、无边框、可折叠 |
-| `SectionTitle` | 卡片标题 + 可选说明 | 默认 |
+| `Card` | 分节容器（顶部 2px 墨线 + 编号/英文旁注） | 默认、无标题、可折叠 |
+| `SectionTitle` | 分节标题 + 英文旁注 | 默认 |
 | `FieldRow` | 标签 + 控件 + 错误文案 | 默认、聚焦、错误、禁用 |
-| `ModeCard` | 任务类型单选卡片 | 未选、选中、悬停、禁用 |
+| `ModeCard` | 任务类型单选卡片 | 未选、选中（左侧朱砂红标记）、悬停、禁用 |
 | `PrimaryButton` / `SecondaryButton` / `DangerButton` | 操作按钮 | 默认、悬停、按下、禁用、加载中 |
 | `ProgressBar` | 确定/不确定进度 | 确定、不确定、成功、失败 |
 | `StatCard` | 监控页统计 | 正常、警告、错误 |
@@ -573,7 +582,7 @@ Welearn Helper
 
 ### 6.3 交互规范
 
-1. 按钮层级：一个页面最多一个主按钮（蓝色实心）；次要操作用描边按钮；停止、清空用红色文字按钮。
+1. 按钮层级：一个页面最多一个主按钮（墨黑实心，悬停转朱砂红）；次要操作用描边按钮；停止、清空用朱砂红描边按钮。
 2. 危险操作确认：停止任务、清空日志需确认；确认框主按钮为「停止任务」而非「确定」。
 3. 禁用优于隐藏：表单在运行中禁用并给出原因 tooltip，而非整块消失。
 4. 错误就近展示：表单错误在字段下方，运行错误在对应卡片内，不使用全局弹窗。
@@ -760,6 +769,8 @@ UI → sidecar（每行一个 JSON）：
 | 退出码映射 | 异常类型映射，进程不再需要 sidecar |
 
 阶段二完成后，CLI 与 GUI 共用 `core/`，两个 `welearn_*.py` 退化为兼容入口或删除。
+
+详细模块接口、请求序列基线与测试清单见 [core-api-design.md](core-api-design.md)（设计稿，未实施）。
 
 ---
 

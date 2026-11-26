@@ -1,0 +1,49 @@
+import re
+import unittest
+
+from tests.qt_support import HAS_QT, ensure_app
+
+if HAS_QT:
+    from PySide6.QtGui import QFont
+
+    from app import theme
+
+
+@unittest.skipUnless(HAS_QT, "PySide6 未安装")
+class ThemeTest(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.app = ensure_app()
+        cls.qss = theme.build_stylesheet()
+
+    def test_no_unresolved_tokens(self):
+        leftovers = re.findall(r"@[a-z_]+@", self.qss)
+        self.assertEqual(leftovers, [], "样式表存在未替换的令牌")
+
+    def test_brand_colors_used(self):
+        self.assertIn(theme.COLORS["brand_primary"], self.qss)
+        self.assertIn(theme.COLORS["bg_surface"], self.qss)
+
+    def test_colors_are_hex(self):
+        for name, value in theme.COLORS.items():
+            self.assertRegex(value, r"^#[0-9A-Fa-f]{6}$", name)
+
+    def test_font_helpers(self):
+        display = theme.display_font(12)
+        body = theme.body_font(10)
+        mono = theme.mono_font(9)
+
+        self.assertAlmostEqual(display.pointSizeF(), 12.0)
+        self.assertEqual(display.weight(), QFont.DemiBold)
+        self.assertAlmostEqual(body.pointSizeF(), 10.0)
+        self.assertEqual(body.weight(), QFont.Normal)
+        self.assertEqual(len(mono.families()), len(theme.MONO_FAMILIES))
+        self.assertTrue(mono.family())
+
+    def test_theme_applied(self):
+        self.assertTrue(self.app.styleSheet())
+        self.assertIn(theme.COLORS["bg_base"], self.app.styleSheet())
+
+
+if __name__ == "__main__":
+    unittest.main()

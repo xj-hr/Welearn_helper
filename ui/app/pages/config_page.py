@@ -7,6 +7,7 @@ from PySide6.QtWidgets import (
     QButtonGroup,
     QCheckBox,
     QComboBox,
+    QFrame,
     QGridLayout,
     QHBoxLayout,
     QLabel,
@@ -23,6 +24,7 @@ from PySide6.QtWidgets import (
 
 from ..core.contract import RangeParam, TaskConfig, TaskMode
 from ..core.store import TaskStore
+from ..theme import set_letter_spacing
 from ..widgets.card import Card
 from ..widgets.mode_card import ModeCard
 
@@ -45,18 +47,18 @@ class ConfigPage(QWidget):
     # ---- 构建 ----
 
     def _build(self) -> None:
-        root = QVBoxLayout(self)
+        root = QHBoxLayout(self)
         root.setContentsMargins(0, 0, 0, 0)
         root.setSpacing(0)
 
         scroll = QScrollArea()
         scroll.setWidgetResizable(True)
-        root.addWidget(scroll)
+        root.addWidget(scroll, 1)
 
         container = QWidget()
         content = QVBoxLayout(container)
-        content.setContentsMargins(24, 20, 24, 24)
-        content.setSpacing(16)
+        content.setContentsMargins(32, 20, 22, 24)
+        content.setSpacing(14)
         scroll.setWidget(container)
 
         content.addWidget(self._build_account_card())
@@ -64,13 +66,16 @@ class ConfigPage(QWidget):
         content.addWidget(self._build_target_card())
         content.addWidget(self._build_param_card())
         content.addWidget(self._build_advanced_card())
-        content.addLayout(self._build_footer())
         content.addStretch()
+
+        root.addWidget(self._build_summary_panel())
 
     def _build_account_card(self) -> Card:
         card = Card(
             "账号",
             "凭据仅保存在本次运行的内存中，任务结束后清除，不写入磁盘。",
+            index="01",
+            aside="Credentials",
         )
         grid = QGridLayout()
         grid.setHorizontalSpacing(16)
@@ -112,7 +117,7 @@ class ConfigPage(QWidget):
         return card
 
     def _build_mode_card(self) -> Card:
-        card = Card("任务类型")
+        card = Card("任务类型", index="02", aside="Mode")
         row = QHBoxLayout()
         row.setSpacing(12)
 
@@ -133,7 +138,7 @@ class ConfigPage(QWidget):
         return card
 
     def _build_target_card(self) -> Card:
-        card = Card("目标")
+        card = Card("目标", index="03", aside="Target")
         grid = QGridLayout()
         grid.setHorizontalSpacing(12)
         grid.setVerticalSpacing(6)
@@ -156,7 +161,7 @@ class ConfigPage(QWidget):
         return card
 
     def _build_param_card(self) -> Card:
-        card = Card("参数")
+        card = Card("参数", index="04", aside="Parameters")
         self.param_stack = QStackedWidget()
         self.param_stack.addWidget(self._build_accuracy_panel())
         self.param_stack.addWidget(self._build_duration_panel())
@@ -261,22 +266,75 @@ class ConfigPage(QWidget):
         card.add_widget(self.advanced_panel)
         return card
 
-    def _build_footer(self) -> QHBoxLayout:
-        footer = QHBoxLayout()
-        footer.setSpacing(8)
+    def _build_summary_panel(self) -> QWidget:
+        panel = QWidget()
+        panel.setFixedWidth(310)
+        layout = QVBoxLayout(panel)
+        layout.setContentsMargins(0, 20, 28, 24)
+        layout.setSpacing(12)
+
+        card = QFrame()
+        card.setObjectName("LedgerCard")
+        body = QVBoxLayout(card)
+        body.setContentsMargins(18, 16, 18, 16)
+        body.setSpacing(0)
+
+        title = QLabel("TASK SUMMARY / 任务摘要")
+        title.setObjectName("SectionAside")
+        set_letter_spacing(title, 1.2)
+        body.addWidget(title)
+        body.addSpacing(6)
+
+        self.summary_course = self._summary_row(body, "课程")
+        self.summary_unit = self._summary_row(body, "单元")
+        self.summary_type = self._summary_row(body, "类型")
+        self.summary_param = self._summary_row(body, "参数")
+
+        note = QLabel(
+            "开始后配置将锁定。暂停只在章节边界生效；正确率任务不支持暂停。"
+            "停止后已提交章节不会回滚。"
+        )
+        note.setObjectName("Caption")
+        note.setWordWrap(True)
+        body.addSpacing(10)
+        body.addWidget(note)
+        layout.addWidget(card)
 
         self.running_hint = QLabel("任务运行中，配置已锁定。")
         self.running_hint.setObjectName("Muted")
         self.running_hint.setVisible(False)
-        footer.addWidget(self.running_hint)
-        footer.addStretch()
+        layout.addWidget(self.running_hint)
 
+        buttons = QHBoxLayout()
+        buttons.setSpacing(8)
+        buttons.addStretch()
         self.reset_button = QPushButton("重置")
         self.start_button = QPushButton("开始任务")
         self.start_button.setObjectName("Primary")
-        footer.addWidget(self.reset_button)
-        footer.addWidget(self.start_button)
-        return footer
+        buttons.addWidget(self.reset_button)
+        buttons.addWidget(self.start_button)
+        layout.addLayout(buttons)
+        layout.addStretch()
+        return panel
+
+    def _summary_row(self, layout: QVBoxLayout, key: str) -> QLabel:
+        row = QFrame()
+        row.setObjectName("SummaryRow")
+        line = QHBoxLayout(row)
+        line.setContentsMargins(0, 8, 0, 8)
+        line.setSpacing(10)
+
+        key_label = QLabel(key)
+        key_label.setObjectName("Caption")
+        value = QLabel("—")
+        value.setWordWrap(True)
+        value.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
+
+        line.addWidget(key_label)
+        line.addStretch()
+        line.addWidget(value, 1)
+        layout.addWidget(row)
+        return value
 
     def _spin(self, minimum: int, maximum: int, value: int, suffix: str) -> QSpinBox:
         spin = QSpinBox()
@@ -312,8 +370,18 @@ class ConfigPage(QWidget):
             self.duration_max_spin,
         ):
             spin.valueChanged.connect(self._refresh_validation)
+            spin.valueChanged.connect(self._update_summary)
 
         self.course_combo.currentIndexChanged.connect(self._on_course_changed)
+        self.unit_combo.currentIndexChanged.connect(self._update_summary)
+        self.mode_group.buttonClicked.connect(self._update_summary)
+        for radio in (
+            self.accuracy_fixed_radio,
+            self.accuracy_random_radio,
+            self.duration_fixed_radio,
+            self.duration_random_radio,
+        ):
+            radio.toggled.connect(self._update_summary)
         self.refresh_button.clicked.connect(self._refresh_courses)
         self.advanced_toggle.toggled.connect(self._toggle_advanced)
         self.start_button.clicked.connect(self.start_requested.emit)
@@ -333,6 +401,35 @@ class ConfigPage(QWidget):
         mode = self._current_mode()
         self.param_stack.setCurrentIndex(0 if mode is TaskMode.ACCURACY else 1)
         self._refresh_validation()
+        self._update_summary()
+
+    def _update_summary(self, *_) -> None:
+        if not hasattr(self, "summary_course"):
+            return
+        course = "—"
+        if self.course_combo.currentData() is not None:
+            course = self.course_combo.currentText().split("　")[0].strip() or "—"
+        unit = self.unit_combo.currentText().strip() or "—"
+        mode = self._current_mode()
+        self.summary_course.setText(course)
+        self.summary_unit.setText(unit)
+        self.summary_type.setText(mode.label)
+        self.summary_param.setText(self._param_text(mode))
+
+    def _param_text(self, mode: TaskMode) -> str:
+        if mode is TaskMode.ACCURACY:
+            if self.accuracy_fixed_radio.isChecked():
+                return "%d%% · 固定" % self.accuracy_fixed_spin.value()
+            return "%d–%d%% · 随机" % (
+                self.accuracy_min_spin.value(),
+                self.accuracy_max_spin.value(),
+            )
+        if self.duration_fixed_radio.isChecked():
+            return "%d 秒 · 固定" % self.duration_fixed_spin.value()
+        return "%d–%d 秒 · 随机" % (
+            self.duration_min_spin.value(),
+            self.duration_max_spin.value(),
+        )
 
     def _on_course_changed(self, *_) -> None:
         self._request_units()
@@ -348,15 +445,18 @@ class ConfigPage(QWidget):
         if course_id is None:
             self.unit_combo.addItem("全部单元", 0)
             self.unit_combo.blockSignals(False)
+            self._update_summary()
             return
         self.unit_combo.addItem("单元加载中…", 0)
         self.unit_combo.blockSignals(False)
+        self._update_summary()
         self.units_requested.emit(str(course_id))
 
     def _finish_refresh(self) -> None:
         self.refresh_button.setEnabled(self._editable)
         self.refresh_button.setText("刷新")
         self._refresh_validation()
+        self._update_summary()
 
     def _refresh_courses(self) -> None:
         self._load_error = ""
@@ -414,6 +514,7 @@ class ConfigPage(QWidget):
             self.unit_combo.addItem(label, int(item.get("index") or 0))
         self.unit_combo.blockSignals(False)
         self._refresh_validation()
+        self._update_summary()
 
     def set_prep_error(self, message: str) -> None:
         self._load_error = message
@@ -472,6 +573,7 @@ class ConfigPage(QWidget):
         self.duration_fixed_spin.setEnabled(self._editable and duration_fixed)
         self.duration_min_spin.setEnabled(self._editable and not duration_fixed)
         self.duration_max_spin.setEnabled(self._editable and not duration_fixed)
+        self._update_summary()
 
     def _show_error(self, label: QLabel, message: str | None) -> None:
         label.setText(message or "")
