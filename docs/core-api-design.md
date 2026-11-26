@@ -201,6 +201,8 @@ class WelearnSession:
 | 3 | `GET https://sso.sflep.com/idsvr{data}` | 循环跟随 301/302/303/307/308 |
 | 4 | `code == 0` | 登录成功；其他值打印 `.` 后重试 |
 
+重定向地址用 `urljoin` 解析，支持绝对与相对 `Location`；登录响应 `data` 为绝对 URL 时直接使用。
+
 ### 3.7 `core/course.py`
 
 ```python

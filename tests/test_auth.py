@@ -91,6 +91,30 @@ class LoginTest(unittest.TestCase):
         session.login("u123", "p123")
         self.assertEqual(http.raw.calls[-1]["url"], "https://x/final")
 
+    def test_follows_relative_redirect(self):
+        session, http, _ = build_session(
+            [
+                FakeResponse(headers={"Location": LOCATION}),
+                FakeResponse(payload={"code": 0, "data": "/n1"}),
+                FakeResponse(status_code=302, headers={"Location": "/final"}),
+                FakeResponse(status_code=200),
+            ]
+        )
+        session.login("u123", "p123")
+        self.assertEqual(http.raw.calls[-1]["url"], "https://sso.sflep.com/final")
+
+    def test_absolute_callback_url(self):
+        target = "https://sso.sflep.com/idsvr/next"
+        session, http, _ = build_session(
+            [
+                FakeResponse(headers={"Location": LOCATION}),
+                FakeResponse(payload={"code": 0, "data": target}),
+                FakeResponse(status_code=200),
+            ]
+        )
+        session.login("u123", "p123")
+        self.assertEqual(http.raw.calls[-1]["url"], target)
+
     def test_network_error(self):
         session, http, _ = build_session(
             [RuntimeError("boom")], LoginPolicy(attempts=1)

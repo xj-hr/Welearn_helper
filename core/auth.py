@@ -13,6 +13,7 @@ import random
 import time
 from dataclasses import dataclass
 from typing import Any, Optional
+from urllib.parse import urljoin
 
 from .errors import AuthError, NetworkError, PlatformChangedError
 from .events import (
@@ -167,7 +168,11 @@ class WelearnSession:
                 data = payload.get("data")
                 if data is None:
                     raise PlatformChangedError("登录响应缺少跳转地址")
-                next_url = "https://sso.sflep.com/idsvr" + str(data)
+                data = str(data)
+                if data.startswith("http://") or data.startswith("https://"):
+                    next_url = data
+                else:
+                    next_url = "https://sso.sflep.com/idsvr" + data
 
                 while True:
                     follow = self._http.get(next_url)
@@ -176,7 +181,7 @@ class WelearnSession:
                         if not target:
                             break
                         self._debug("Redirecting to: %s (status: %s)" % (target, follow.status_code))
-                        next_url = target
+                        next_url = urljoin(next_url, target)
                     else:
                         break
 
