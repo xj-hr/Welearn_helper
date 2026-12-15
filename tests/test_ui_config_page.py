@@ -485,6 +485,44 @@ class ConfigPageTest(unittest.TestCase):
         self.assertEqual(self.page.queue_list.count(), 1)
         self.assertIn("上次 成功1/失败0", self.page.queue_list.item(0).text())
 
+    # ---- 刷新兜底 ----
+
+    def test_invalid_course_percent_is_tolerated(self):
+        self.page.set_courses([{"id": "1", "name": "课程", "percent": "bad"}])
+        self.assertTrue(self.page.refresh_button.isEnabled())
+        self.assertIn("完成度 0%", self.page.course_combo.itemText(0))
+
+    def test_prep_error_uses_friendly_message(self):
+        self.page.set_prep_error("NETWORK_ERROR", "GET https://example 失败")
+        self.assertIn("网络连接失败", self.page.course_error.text())
+        self.assertTrue(self.page.refresh_button.isEnabled())
+
+    def test_refresh_timeout_restores_controls(self):
+        self.page.refresh_button.setEnabled(False)
+        self.page._on_refresh_timeout()
+        self.assertTrue(self.page.refresh_button.isEnabled())
+        self.assertIn("超时", self.page._load_error)
+
+    def test_network_timeout_message(self):
+        self.page.set_prep_error("NETWORK_ERROR", "GET https://example timed out")
+        self.assertIn("连接超时", self.page.course_error.text())
+
+    def test_dns_failure_message(self):
+        self.page.set_prep_error("NETWORK_ERROR", "getaddrinfo failed")
+        self.assertIn("域名解析", self.page.course_error.text())
+
+    def test_network_cache_fallback(self):
+        self.fill_account()
+        self.page.cache.save("20230001", COURSES)
+
+        self.page.set_prep_error("NETWORK_ERROR", "GET https://example timed out")
+
+        self.assertTrue(self.page._courses_from_cache)
+        self.assertEqual(self.page.course_combo.count(), 2)
+        self.assertIn("离线缓存", self.page.course_combo.itemText(0))
+        self.assertIn("离线缓存", self.page.course_error.text())
+        self.assertFalse(self.page.start_button.isEnabled())
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -42,8 +42,11 @@ class CourseListTest(unittest.TestCase):
 
     def test_missing_clist(self):
         http = HttpClient(RecordingHttp([FakeResponse(payload={})]))
-        with self.assertRaises(PlatformChangedError):
+        with self.assertRaises(PlatformChangedError) as caught:
             list_courses(http)
+        message = str(caught.exception)
+        self.assertIn("status=200", message)
+        self.assertIn("keys=", message)
 
 
 class CourseMetaTest(unittest.TestCase):

@@ -8,7 +8,7 @@ from typing import Any, Dict, List
 
 from . import platform
 from .errors import PlatformChangedError
-from .http import HttpClient
+from .http import LOGIN_PAGE_MARKER, HttpClient
 
 
 @dataclass(frozen=True)
@@ -48,13 +48,46 @@ class Chapter:
         return "未" not in self.iscomplete
 
 
+def _response_diagnostics(response: Any) -> str:
+    """生成不含凭据的响应摘要，用于定位接口异常。"""
+    status = getattr(response, "status_code", "?")
+    headers = getattr(response, "headers", None) or {}
+    content_type = ""
+    for key in ("Content-Type", "content-type"):
+        if headers.get(key):
+            content_type = str(headers.get(key))
+            break
+    text = getattr(response, "text", "") or ""
+    lowered = text.lower()
+    marker = "login-page" if LOGIN_PAGE_MARKER in lowered else "-"
+    keys = ""
+    try:
+        payload = response.json()
+        if isinstance(payload, dict):
+            keys = ",".join(str(key) for key in list(payload.keys())[:8])
+    except Exception:
+        pass
+    snippet = re.sub(r"\s+", " ", text)[:200]
+    return "status=%s content_type=%s keys=%s marker=%s body=%s" % (
+        status,
+        content_type or "-",
+        keys or "-",
+        marker,
+        snippet,
+    )
+
+
 def _json(response: Any, action: str) -> Dict[str, Any]:
     try:
         payload = response.json()
     except Exception as exc:
-        raise PlatformChangedError("%s 响应不是有效 JSON" % action) from exc
+        raise PlatformChangedError(
+            "%s 响应不是有效 JSON（%s）" % (action, _response_diagnostics(response))
+        ) from exc
     if not isinstance(payload, dict):
-        raise PlatformChangedError("%s 响应结构变化" % action)
+        raise PlatformChangedError(
+            "%s 响应结构变化（%s）" % (action, _response_diagnostics(response))
+        )
     return payload
 
 
@@ -66,7 +99,9 @@ def list_courses(http: HttpClient) -> List[Course]:
     payload = _json(response, "课程列表")
     clist = payload.get(platform.FIELD_COURSE_LIST)
     if not isinstance(clist, list):
-        raise PlatformChangedError("课程列表响应缺少 clist")
+        raise PlatformChangedError(
+            "课程列表响应缺少 clist（%s）" % _response_diagnostics(response)
+        )
 
     courses: List[Course] = []
     for item in clist:
@@ -79,7 +114,9 @@ def list_courses(http: HttpClient) -> List[Course]:
                 )
             )
         except (KeyError, TypeError, ValueError) as exc:
-            raise PlatformChangedError("课程列表字段变化") from exc
+            raise PlatformChangedError(
+                "课程列表字段变化（%s）" % _response_diagnostics(response)
+            ) from exc
     return courses
 
 

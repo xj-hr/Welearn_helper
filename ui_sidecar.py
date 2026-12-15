@@ -63,11 +63,13 @@ class _TimeoutSession:
         return getattr(self._session, name)
 
     def get(self, url, **kwargs):
-        kwargs.setdefault("timeout", self._timeout)
+        kwargs.pop("timeout", None)
+        kwargs.setdefault("timeout_seconds", int(self._timeout))
         return self._session.get(url, **kwargs)
 
     def post(self, url, **kwargs):
-        kwargs.setdefault("timeout", self._timeout)
+        kwargs.pop("timeout", None)
+        kwargs.setdefault("timeout_seconds", int(self._timeout))
         return self._session.post(url, **kwargs)
 
 

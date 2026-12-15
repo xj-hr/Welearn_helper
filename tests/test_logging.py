@@ -1,9 +1,17 @@
 import logging
+import sys
 import tempfile
 import unittest
 from pathlib import Path
 
-from core.logging import LOGGER_NAME, log_line, mask_username, setup_file_logging
+from core.logging import (
+    LOGGER_NAME,
+    log_exception,
+    log_line,
+    mask_username,
+    setup_file_logging,
+    setup_file_logging_safe,
+)
 
 
 class FileLoggingTest(unittest.TestCase):
@@ -55,6 +63,24 @@ class FileLoggingTest(unittest.TestCase):
         self.logger.handlers.clear()
         log_line("info", "任务", "hello")
         self.assertEqual(self.logger.handlers, [])
+
+    def test_safe_setup_returns_none_for_unwritable_path(self):
+        blocked = Path(self.tmp.name) / "blocked"
+        blocked.write_text("x", encoding="utf-8")
+        self.assertIsNone(setup_file_logging_safe(blocked))
+
+    def test_log_exception_writes_traceback(self):
+        path = self._enable()
+        try:
+            1 / 0
+        except ZeroDivisionError:
+            log_exception("崩溃", sys.exc_info())
+
+        for handler in self.added_handlers:
+            handler.flush()
+        text = path.read_text(encoding="utf-8")
+        self.assertIn("崩溃", text)
+        self.assertIn("ZeroDivisionError", text)
 
 
 if __name__ == "__main__":

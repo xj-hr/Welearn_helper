@@ -6,6 +6,7 @@ from pathlib import Path
 from core.config import RangeParam
 from core.settings import (
     AppSettings,
+    _is_writable,
     load_settings,
     save_settings,
 )
@@ -18,6 +19,16 @@ class SettingsRoundTripTest(unittest.TestCase):
 
     def tearDown(self):
         self.tmp.cleanup()
+
+    def test_corrupt_file_is_backed_up(self):
+        self.path.write_text("{bad", encoding="utf-8")
+
+        settings = load_settings(self.path)
+
+        self.assertEqual(settings.usernames, [])
+        self.assertFalse(self.path.exists())
+        backups = list(Path(self.tmp.name).glob("settings.json.corrupt-*.bak"))
+        self.assertEqual(len(backups), 1)
 
     def test_round_trip(self):
         settings = AppSettings(
@@ -72,6 +83,18 @@ class SettingsRoundTripTest(unittest.TestCase):
         for index in range(15):
             settings.remember_username("user%02d" % index)
         self.assertEqual(len(settings.usernames), 10)
+
+
+class ConfigDirWriteTest(unittest.TestCase):
+    def test_temp_dir_is_writable(self):
+        with tempfile.TemporaryDirectory() as name:
+            self.assertTrue(_is_writable(Path(name)))
+
+    def test_file_is_not_writable_dir(self):
+        with tempfile.TemporaryDirectory() as name:
+            blocked = Path(name) / "blocked"
+            blocked.write_text("x", encoding="utf-8")
+            self.assertFalse(_is_writable(blocked))
 
 
 if __name__ == "__main__":

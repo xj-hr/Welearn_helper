@@ -18,6 +18,16 @@ class HistoryTest(unittest.TestCase):
     def tearDown(self):
         self.tmp.cleanup()
 
+    def test_corrupt_file_is_backed_up(self):
+        self.path.write_text("{bad", encoding="utf-8")
+
+        store = HistoryStore(self.path)
+
+        self.assertEqual(store.history.accounts, {})
+        self.assertFalse(self.path.exists())
+        backups = list(Path(self.tmp.name).glob("history.json.corrupt-*.bak"))
+        self.assertEqual(len(backups), 1)
+
     def test_selection_persists_across_reload(self):
         store = HistoryStore(self.path)
         store.remember_selection("20230001", "295", 1, "time", ["9001", "9002"], False)

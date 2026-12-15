@@ -269,11 +269,14 @@ class _RunnerWorker(QThread):
 
     def run(self) -> None:
         try:
+            self.runner.prep_stage.emit("正在登录…")
             http = self._make_http()
             http = self._ensure_login(http)
 
             if self.mode == "courses":
+                self.runner.prep_stage.emit("正在获取课程…")
                 http, courses = self._with_relogin(http, list_courses)
+                self.runner.prep_stage.emit("正在解析课程…")
                 self.runner.courses_ready.emit(
                     [
                         {"id": course.id, "name": course.name, "percent": course.percent}
@@ -281,9 +284,11 @@ class _RunnerWorker(QThread):
                     ]
                 )
             elif self.mode == "units":
+                self.runner.prep_stage.emit("正在获取课程信息…")
                 http, meta = self._with_relogin(
                     http, lambda candidate: load_meta(candidate, self.config.course_id)
                 )
+                self.runner.prep_stage.emit("正在获取单元…")
                 units = list_units(http, meta)
                 self.runner.units_ready.emit(
                     [
@@ -297,10 +302,12 @@ class _RunnerWorker(QThread):
                     ]
                 )
             elif self.mode == "chapters":
+                self.runner.prep_stage.emit("正在获取课程信息…")
                 core_config = self._core_config()
                 http, meta = self._with_relogin(
                     http, lambda candidate: load_meta(candidate, core_config.course_id)
                 )
+                self.runner.prep_stage.emit("正在获取章节…")
                 self.runner.chapters_ready.emit(
                     self._load_chapters(http, meta, core_config.unit_index)
                 )
@@ -388,6 +395,7 @@ class CoreRunner(QObject):
     courses_ready = Signal(list)
     units_ready = Signal(list)
     chapters_ready = Signal(object)
+    prep_stage = Signal(str)
     prep_failed = Signal(str, str)
     error_raised = Signal(str, str)
 

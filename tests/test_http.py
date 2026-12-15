@@ -12,6 +12,52 @@ from tests.fakes import FakeResponse, RecordingHttp
 LOGIN_PAGE = '<html><form action="/idsvr/account/login"></form></html>'
 
 
+class _TimeoutSecondsSession:
+    """模拟 tls_client 1.0.1：execute_request 只接受 timeout_seconds。"""
+
+    def __init__(self):
+        self.kwargs = None
+
+    def execute_request(self, method, url, timeout_seconds=None):
+        return None
+
+    def get(self, url, **kwargs):
+        self.kwargs = kwargs
+        return FakeResponse(text="ok")
+
+
+class _TimeoutSession:
+    """模拟只接受 timeout 的会话。"""
+
+    def __init__(self):
+        self.kwargs = None
+
+    def execute_request(self, method, url, timeout=None):
+        return None
+
+    def get(self, url, **kwargs):
+        self.kwargs = kwargs
+        return FakeResponse(text="ok")
+
+
+class TimeoutKeywordTest(unittest.TestCase):
+    def test_uses_timeout_seconds_for_tls_client_1(self):
+        raw = _TimeoutSecondsSession()
+        http = HttpClient(raw, timeout=10)
+
+        http.get("https://x")
+
+        self.assertEqual(raw.kwargs, {"timeout_seconds": 10})
+
+    def test_uses_timeout_for_legacy_session(self):
+        raw = _TimeoutSession()
+        http = HttpClient(raw, timeout=10)
+
+        http.get("https://x")
+
+        self.assertEqual(raw.kwargs, {"timeout": 10})
+
+
 class HttpClientRetryTest(unittest.TestCase):
     def test_retries_get_then_succeeds(self):
         raw = RecordingHttp([RuntimeError("boom"), FakeResponse(text="ok")])

@@ -173,6 +173,13 @@ class MainWindowTest(unittest.TestCase):
 
         force_exit.assert_not_called()
 
+    def test_prep_failed_shows_friendly_message(self):
+        self.window._on_prep_failed("NETWORK_ERROR", "GET https://example 失败")
+        self.assertIn(
+            "网络连接失败", self.window.config_page.course_error.text()
+        )
+        self.assertTrue(self.window.config_page.refresh_button.isEnabled())
+
 
 if __name__ == "__main__":
     unittest.main()

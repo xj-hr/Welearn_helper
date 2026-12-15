@@ -1,7 +1,7 @@
 # 缺陷追踪
 
-更新：2026-11-26
-代码基线：`047f479`（D14–D16）+ 工作区 D11、D13 改动
+更新：2026-11-27
+代码基线：`b32ebf9` + 工作区 R1–R14、D24 改动（未提交）
 关联文档：交接快照见 `README.md`；工作规则见 `AGENTS.md`
 
 ## 状态定义
@@ -592,3 +592,33 @@ Ran 185 tests in 8.078s
 ```
 
 结论：D23 已确认修复。
+
+### D24 tls_client 1.0.1 超时参数不兼容导致登录请求全部失败
+
+| 项 | 内容 |
+|---|---|
+| 现象 | 新电脑运行最新版 GUI，启动正常，但刷新课程持续失败；日志为 `NETWORK_ERROR: GET ... 失败：Session.execute_request() got an unexpected keyword argument 'timeout'` |
+| 根因 | `core/http.py` 的 `HttpClient` 对所有请求传入 `timeout`；`tls_client 1.0.1` 的 `execute_request` 只接受 `timeout_seconds`，2.0.0 两者都接受。`requirement.txt` 锁定 1.0.1 后该差异暴露，开发机 WSL 使用 2.0.0 未触发 |
+| 修复 | `core/http.py` 新增 `_detect_timeout_keyword`，按 `execute_request` 签名选择 `timeout_seconds` 或 `timeout`；`reauth` 替换会话后重新检测；`ui_sidecar._TimeoutSession` 同步改为注入 `timeout_seconds` |
+| 测试 | 新增 `TimeoutKeywordTest` 2 项；更新 sidecar 超时用例 2 项；`Ran 218 tests ... OK (skipped=1)` |
+| 验证 | Windows 构建 venv（tls_client 1.0.1）真实请求 `PRELOGIN_URL` 返回 `302` 与 SSO 授权地址；新 exe 构建自检通过 |
+| 限制 | 未使用真实账号在打包后的 exe 中复验登录与课程刷新 |
+
+确认证据（2026-11-27，用户日志与本地实测）：
+
+```text
+2026-11-27 13:54:57 ERROR 任务 NETWORK_ERROR: GET https://welearn.sflep.com/user/prelogin.aspx?
+loginret=http://welearn.sflep.com/user/loginredirect.aspx 失败：
+Session.execute_request() got an unexpected keyword argument 'timeout'
+
+$ python check_prelogin.py
+tls_client: 1.0.1
+status: 302
+location: https://sso.sflep.com/idsvr/connect/authorize?...
+
+$ python3 -m unittest discover -s tests -t .
+Ran 218 tests in 9.356s
+OK (skipped=1)
+```
+
+结论：D24 已确认修复，待故障机用真实账号复验。

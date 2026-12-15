@@ -48,6 +48,7 @@ class CoreRunnerTest(unittest.TestCase):
         self.states = []
         self.prep_errors = []
         self.logs = []
+        self.stages = []
 
     def tearDown(self):
         if self.runner is not None:
@@ -84,6 +85,7 @@ class CoreRunnerTest(unittest.TestCase):
         runner.units_ready.connect(self.units.append)
         runner.chapters_ready.connect(self.chapter_lists.append)
         runner.prep_failed.connect(lambda code, message: self.prep_errors.append((code, message)))
+        runner.prep_stage.connect(self.stages.append)
         runner.chapter_updated.connect(self.chapters.append)
         runner.summary_ready.connect(self.summaries.append)
         runner.state_changed.connect(self.states.append)
@@ -101,6 +103,18 @@ class CoreRunnerTest(unittest.TestCase):
             FakeResponse(payload={"code": 0, "data": "/next"}),
             FakeResponse(status_code=200),
         ]
+
+    def test_prep_stage_sequence(self):
+        responses = self._login_responses() + [
+            FakeResponse(payload={"clist": []}),
+        ]
+        runner = self._make_runner(responses)
+
+        runner.prepare("u", "p")
+        self.assertTrue(self._wait(lambda: len(self.finished) >= 1))
+        self.assertIn("正在登录…", self.stages)
+        self.assertIn("正在获取课程…", self.stages)
+        self.assertIn("正在解析课程…", self.stages)
 
     def test_prepare_units_and_time_task(self):
         responses = self._login_responses() + [

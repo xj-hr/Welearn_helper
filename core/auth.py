@@ -12,6 +12,8 @@ from __future__ import annotations
 import random
 import time
 from dataclasses import dataclass
+from datetime import datetime, timezone
+from email.utils import parsedate_to_datetime
 from typing import Any, Optional
 from urllib.parse import urljoin
 
@@ -27,6 +29,8 @@ from .events import (
     noop_sink,
 )
 from .http import LOGIN_URL, PRELOGIN_URL, REDIRECT_STATUS, HttpClient, generate_cipher_text
+
+CLOCK_SKEW_LIMIT_SECONDS = 300
 
 
 @dataclass(frozen=True)
@@ -69,6 +73,7 @@ class WelearnSession:
         self._policy = policy or LoginPolicy()
         self._sleep = sleep
         self._rng = rng or random.Random()
+        self._clock_skew_seconds = 0
 
     @property
     def raw(self) -> Any:
@@ -104,6 +109,13 @@ class WelearnSession:
         code_retries = 0
         while True:
             response = self._http.get(PRELOGIN_URL)
+            self._clock_skew_seconds = self._server_clock_skew(response)
+            if abs(self._clock_skew_seconds) >= CLOCK_SKEW_LIMIT_SECONDS:
+                self._log(
+                    LOG_WARNING,
+                    "系统时间与服务器相差 %d 分钟，可能影响登录"
+                    % (abs(self._clock_skew_seconds) // 60),
+                )
             location = response.headers.get("Location")
             if not location:
                 raise PlatformChangedError("预登录未返回跳转地址")
@@ -160,7 +172,8 @@ class WelearnSession:
                     code_retries += 1
                     if code_retries > self._policy.code_retry_limit:
                         raise NetworkError(
-                            "登录接口连续返回 code=-1，已停止重试",
+                            "登录接口连续返回 code=-1，已停止重试"
+                            + self._clock_skew_hint(),
                             retryable=False,
                         )
                     delay = self._policy.code_delay(code_retries, self._rng)
@@ -199,6 +212,30 @@ class WelearnSession:
                     return
 
                 self._debug(".")
+
+    @staticmethod
+    def _server_clock_skew(response: Any) -> int:
+        """返回本机时间减服务器 Date 头的秒数；无法解析时返回 0。"""
+        headers = getattr(response, "headers", None) or {}
+        raw = headers.get("Date") or headers.get("date")
+        if not raw:
+            return 0
+        try:
+            server = parsedate_to_datetime(str(raw))
+        except (TypeError, ValueError, OverflowError):
+            return 0
+        if server is None:
+            return 0
+        if server.tzinfo is None:
+            server = server.replace(tzinfo=timezone.utc)
+        return int((datetime.now(timezone.utc) - server).total_seconds())
+
+    def _clock_skew_hint(self) -> str:
+        if abs(self._clock_skew_seconds) < CLOCK_SKEW_LIMIT_SECONDS:
+            return ""
+        minutes = abs(self._clock_skew_seconds) // 60
+        direction = "快" if self._clock_skew_seconds > 0 else "慢"
+        return "；本机时间比服务器%s %d 分钟，请校准后重试" % (direction, minutes)
 
     def _log(self, level: str, message: str) -> None:
         self._emit(LogEvent(level=level, source="登录", message=message))

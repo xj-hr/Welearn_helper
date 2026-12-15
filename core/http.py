@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import base64
+import inspect
 import time
 from typing import Any, Callable, Optional, Tuple
 
@@ -42,6 +43,21 @@ def generate_cipher_text(password: str) -> Tuple[str, int]:
     return encoded, t1
 
 
+def _detect_timeout_keyword(session: Any) -> str:
+    """tls_client 1.0.1 只接受 timeout_seconds，2.0.0 两者都接受。"""
+    execute = getattr(session, "execute_request", None)
+    if execute is not None:
+        try:
+            parameters = inspect.signature(execute).parameters
+        except (TypeError, ValueError):
+            parameters = {}
+        if "timeout_seconds" in parameters:
+            return "timeout_seconds"
+        if "timeout" in parameters:
+            return "timeout"
+    return "timeout"
+
+
 def _looks_like_login(response: Any) -> bool:
     """判断响应是否被平台重定向到登录页（会话失效的保守特征）。"""
     status = getattr(response, "status_code", 0)
@@ -77,6 +93,7 @@ class HttpClient:
         self._retry_delay = max(0.0, float(retry_delay))
         self._reauth = reauth
         self._reauth_limit = max(0, int(reauth_limit))
+        self._timeout_keyword = _detect_timeout_keyword(session)
 
     @property
     def raw(self) -> Any:
@@ -106,8 +123,16 @@ class HttpClient:
             "%s %s 失败：%s" % (method.upper(), url, last_error)
         ) from last_error
 
+    def _apply_timeout(self, kwargs: Any) -> None:
+        if self._timeout_keyword == "timeout_seconds":
+            kwargs.pop("timeout", None)
+            kwargs.setdefault("timeout_seconds", int(self._timeout))
+        else:
+            kwargs.pop("timeout_seconds", None)
+            kwargs.setdefault("timeout", self._timeout)
+
     def _request(self, method: str, url: str, kwargs: Any) -> Any:
-        kwargs.setdefault("timeout", self._timeout)
+        self._apply_timeout(kwargs)
         while True:
             response = self._send(method, url, kwargs)
             if (
@@ -120,6 +145,8 @@ class HttpClient:
             session = self._reauth()
             if session is not None:
                 self._session = session
+                self._timeout_keyword = _detect_timeout_keyword(session)
+                self._apply_timeout(kwargs)
 
     def get(self, url: str, **kwargs: Any) -> Any:
         return self._request("get", url, kwargs)

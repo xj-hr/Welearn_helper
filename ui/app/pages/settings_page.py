@@ -3,11 +3,17 @@
 from __future__ import annotations
 
 import os
+import platform as platform_module
+import struct
+import sys
+from datetime import datetime
 from pathlib import Path
 
+import PySide6
 from PySide6.QtCore import Qt, QUrl
 from PySide6.QtGui import QDesktopServices
 from PySide6.QtWidgets import (
+    QApplication,
     QHBoxLayout,
     QLabel,
     QPushButton,
@@ -18,6 +24,7 @@ from PySide6.QtWidgets import (
 
 from ..theme import COLORS
 from ..widgets.card import Card
+from core.logging import get_log_path
 
 APP_VERSION = "0.4.0"
 UPSTREAM_URL = "https://github.com/Avenshy/WELearnToSleeep"
@@ -32,9 +39,39 @@ def app_data_dir() -> Path:
     return Path(base) / "WelearnHelper"
 
 
+def _has_authenticode(path: Path) -> bool:
+    """检查 PE 文件是否包含 Authenticode 签名；不校验证书链。"""
+    try:
+        with path.open("rb") as handle:
+            header = handle.read(4096)
+        if len(header) < 0x40:
+            return False
+        pe_offset = struct.unpack_from("<I", header, 0x3C)[0]
+        if pe_offset + 24 > len(header) or header[pe_offset:pe_offset + 4] != b"PE\0\0":
+            return False
+        optional = pe_offset + 24
+        if optional + 2 > len(header):
+            return False
+        magic = struct.unpack_from("<H", header, optional)[0]
+        if magic == 0x10B:
+            data_dir = optional + 96
+        elif magic == 0x20B:
+            data_dir = optional + 112
+        else:
+            return False
+        entry = data_dir + 4 * 8
+        if entry + 8 > len(header):
+            return False
+        size = struct.unpack_from("<I", header, entry + 4)[0]
+        return size > 0
+    except (OSError, struct.error):
+        return False
+
+
 class SettingsPage(QWidget):
-    def __init__(self, parent=None) -> None:
+    def __init__(self, parent=None, data_dir=None) -> None:
         super().__init__(parent)
+        self._data_dir = Path(data_dir) if data_dir else app_data_dir()
         self._build()
 
     def _build(self) -> None:
@@ -54,6 +91,7 @@ class SettingsPage(QWidget):
         left = QVBoxLayout()
         left.setSpacing(14)
         left.addWidget(self._build_storage_card())
+        left.addWidget(self._build_diagnostics_card())
         left.addWidget(self._build_security_card())
         left.addWidget(self._build_compliance_card())
         left.addStretch()
@@ -77,13 +115,14 @@ class SettingsPage(QWidget):
             aside="Storage",
         )
 
-        data_dir = app_data_dir()
-        log_dir = data_dir / "logs"
+        data_dir = self._data_dir
+        active_log = get_log_path()
+        log_dir = active_log.parent if active_log else data_dir / "logs"
 
         card.add_layout(self._path_row("配置目录", data_dir))
         card.add_layout(self._path_row("日志目录", log_dir))
 
-        note = QLabel("当前版本日志仅保存在内存中，尚未写入磁盘。")
+        note = QLabel("日志按日期写入上述目录，用户名脱敏，密码不落盘。")
         note.setObjectName("Muted")
         card.add_widget(note)
         return card
@@ -107,6 +146,76 @@ class SettingsPage(QWidget):
         row.addWidget(name)
         row.addWidget(value, 1)
         row.addWidget(button)
+        return row
+
+    def _build_diagnostics_card(self) -> Card:
+        card = Card(
+            "诊断",
+            "反馈问题时请附上以下信息，密码不会出现在其中。",
+            index="10",
+            aside="Diagnostics",
+        )
+        for title, value in self._diagnostic_values().items():
+            card.add_layout(self._info_row(title, value))
+
+        copy_button = QPushButton("复制诊断信息")
+        copy_button.clicked.connect(self._copy_diagnostics)
+        card.add_widget(copy_button)
+        return card
+
+    def _diagnostic_values(self) -> dict:
+        data_dir = str(self._data_dir)
+        active_log = get_log_path()
+        log_dir = str(active_log.parent) if active_log else str(self._data_dir / "logs")
+
+        tls_version = "不可用"
+        try:
+            import tls_client
+
+            value = getattr(tls_client, "__version__", "unknown")
+            if not isinstance(value, str):
+                value = getattr(value, "__version__", "unknown")
+            tls_version = str(value)
+        except Exception:
+            pass
+
+        return {
+            "版本": APP_VERSION,
+            "运行方式": "打包" if getattr(sys, "frozen", False) else "源码",
+            "程序路径": sys.executable,
+            "数据目录": data_dir,
+            "日志目录": log_dir,
+            "Python": platform_module.python_version(),
+            "PySide6": getattr(PySide6, "__version__", "unknown"),
+            "tls_client": tls_version,
+            "系统时间": datetime.now().astimezone().strftime("%Y-%m-%d %H:%M:%S %z"),
+            "签名": self._signature_text(),
+        }
+
+    def _signature_text(self) -> str:
+        if not getattr(sys, "frozen", False):
+            return "源码运行"
+        return "已签名（未校验）" if _has_authenticode(Path(sys.executable)) else "未签名"
+
+    def _copy_diagnostics(self) -> None:
+        text = "\n".join(
+            "%s: %s" % (title, value)
+            for title, value in self._diagnostic_values().items()
+        )
+        QApplication.clipboard().setText(text)
+
+    def _info_row(self, title: str, value) -> QHBoxLayout:
+        row = QHBoxLayout()
+        row.setSpacing(8)
+        name = QLabel(title)
+        name.setObjectName("Caption")
+        name.setFixedWidth(64)
+        text = QLabel(str(value))
+        text.setObjectName("Muted")
+        text.setTextInteractionFlags(Qt.TextSelectableByMouse)
+        text.setWordWrap(True)
+        row.addWidget(name)
+        row.addWidget(text, 1)
         return row
 
     def _build_security_card(self) -> Card:

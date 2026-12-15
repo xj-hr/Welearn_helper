@@ -25,7 +25,8 @@ from .core.contract import EDITABLE_STATES, Summary, TaskState, mask_username
 from .core.core_runner import CoreRunner
 from .core.store import TaskStore
 
-from core.logging import setup_file_logging  # noqa: E402
+from core.logging import setup_file_logging_safe  # noqa: E402
+from core.settings import default_config_dir  # noqa: E402
 from .pages.config_page import ConfigPage
 from .pages.log_page import LogPage
 from .pages.monitor_page import MonitorPage
@@ -77,8 +78,11 @@ class MainWindow(QMainWindow):
     def __init__(self, log_to_file: bool = False, settings_path=None) -> None:
         super().__init__()
         if log_to_file:
-            setup_file_logging()
+            setup_file_logging_safe()
         self._settings_path = settings_path
+        self._data_dir = (
+            Path(settings_path).parent if settings_path else default_config_dir()
+        )
         self.setWindowTitle("Welearn Helper")
         self.resize(1180, 780)
         self.setMinimumSize(1040, 660)
@@ -249,7 +253,7 @@ class MainWindow(QMainWindow):
         self.config_page = ConfigPage(self.store, settings_path=self._settings_path)
         self.monitor_page = MonitorPage(self.store)
         self.log_page = LogPage(self.store)
-        self.settings_page = SettingsPage()
+        self.settings_page = SettingsPage(data_dir=self._data_dir)
         for page in (
             self.config_page,
             self.monitor_page,
@@ -293,6 +297,7 @@ class MainWindow(QMainWindow):
         self.client.courses_ready.connect(self.config_page.set_courses)
         self.client.units_ready.connect(self.config_page.set_units)
         self.client.chapters_ready.connect(self.config_page.set_chapters)
+        self.client.prep_stage.connect(self.config_page.set_prep_stage)
         self.client.prep_failed.connect(self._on_prep_failed)
         self.client.error_raised.connect(
             lambda code, message: self.store.add_log("error", "适配层", f"{code}: {message}")
@@ -457,7 +462,7 @@ class MainWindow(QMainWindow):
         self.client.request_stop()
 
     def _on_prep_failed(self, code: str, message: str) -> None:
-        self.config_page.set_prep_error(message)
+        self.config_page.set_prep_error(code, message)
         self.store.add_log("error", "课程", f"{code}: {message}")
 
     def _on_summary(self, summary: Summary) -> None:

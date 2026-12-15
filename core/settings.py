@@ -9,10 +9,12 @@ import json
 import os
 import tempfile
 from dataclasses import dataclass, field
+from datetime import datetime
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
 from .config import RangeParam
+from .logging import log_line
 
 APP_DIR_NAME = "WelearnHelper"
 SETTINGS_FILENAME = "settings.json"
@@ -31,6 +33,57 @@ def default_config_dir() -> Path:
 
 def default_settings_path() -> Path:
     return default_config_dir() / SETTINGS_FILENAME
+
+
+def backup_corrupt_file(path: Path, source: str) -> Optional[Path]:
+    """将损坏的 JSON 文件改名保留；成功返回备份路径。"""
+    if not path.exists():
+        return None
+    stamp = datetime.now().strftime("%Y%m%d-%H%M%S-%f")
+    target = path.with_name(path.name + ".corrupt-" + stamp + ".bak")
+    try:
+        os.replace(str(path), str(target))
+    except OSError:
+        return None
+    log_line("warning", source, "文件损坏，已备份到 %s" % target)
+    return target
+
+
+def _config_dir_candidates() -> List[Path]:
+    candidates = [default_config_dir()]
+    local = os.environ.get("LOCALAPPDATA")
+    if os.name == "nt" and local:
+        candidates.append(Path(local) / APP_DIR_NAME)
+    candidates.append(Path(tempfile.gettempdir()) / APP_DIR_NAME)
+
+    unique: List[Path] = []
+    seen = set()
+    for item in candidates:
+        key = str(item)
+        if key not in seen:
+            seen.add(key)
+            unique.append(item)
+    return unique
+
+
+def _is_writable(directory: Path) -> bool:
+    try:
+        directory.mkdir(parents=True, exist_ok=True)
+        with tempfile.NamedTemporaryFile(
+            dir=str(directory), prefix=".write-", delete=True
+        ):
+            pass
+        return True
+    except OSError:
+        return False
+
+
+def resolve_config_dir() -> Path:
+    """返回第一个可写的配置目录；全部不可写时返回默认路径。"""
+    for candidate in _config_dir_candidates():
+        if _is_writable(candidate):
+            return candidate
+    return default_config_dir()
 
 
 @dataclass
@@ -121,8 +174,16 @@ def _from_dict(raw: Any) -> AppSettings:
 def load_settings(path: Optional[Path] = None) -> AppSettings:
     target = Path(path) if path is not None else default_settings_path()
     try:
-        raw = json.loads(target.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
+        text = target.read_text(encoding="utf-8")
+    except OSError:
+        return AppSettings()
+    except UnicodeDecodeError:
+        backup_corrupt_file(target, "配置")
+        return AppSettings()
+    try:
+        raw = json.loads(text)
+    except ValueError:
+        backup_corrupt_file(target, "配置")
         return AppSettings()
     return _from_dict(raw)
 

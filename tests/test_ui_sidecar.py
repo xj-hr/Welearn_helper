@@ -32,17 +32,17 @@ class TimeoutSessionTest(unittest.TestCase):
         wrapper.get("https://example.com")
         wrapper.post("https://example.com")
 
-        self.assertEqual(raw.calls[0][2]["timeout"], 7.5)
-        self.assertEqual(raw.calls[1][2]["timeout"], 7.5)
+        self.assertEqual(raw.calls[0][2]["timeout_seconds"], 7)
+        self.assertEqual(raw.calls[1][2]["timeout_seconds"], 7)
         self.assertEqual(wrapper.headers["X-Test"], "1")
 
     def test_keeps_explicit_timeout(self):
         raw = _FakeSession()
         wrapper = _TimeoutSession(raw, timeout=7.5)
 
-        wrapper.get("https://example.com", timeout=1)
+        wrapper.get("https://example.com", timeout_seconds=1)
 
-        self.assertEqual(raw.calls[0][2]["timeout"], 1)
+        self.assertEqual(raw.calls[0][2]["timeout_seconds"], 1)
 
 
 class StoppableSessionTest(unittest.TestCase):

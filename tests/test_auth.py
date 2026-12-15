@@ -1,6 +1,8 @@
 import base64
 import random
 import unittest
+from datetime import datetime, timedelta, timezone
+from email.utils import format_datetime
 from unittest import mock
 
 from core.auth import LoginPolicy, WelearnSession
@@ -23,6 +25,22 @@ def build_session(responses, policy=None):
         rng=random.Random(0),
     )
     return session, http, events
+
+
+class ClockSkewTest(unittest.TestCase):
+    def test_server_clock_skew_detects_offset(self):
+        server = datetime.now(timezone.utc) - timedelta(seconds=600)
+        response = FakeResponse(
+            headers={"Date": format_datetime(server, usegmt=True)}
+        )
+        skew = WelearnSession._server_clock_skew(response)
+        self.assertGreaterEqual(skew, 590)
+        self.assertLessEqual(skew, 610)
+
+    def test_clock_skew_hint_mentions_minutes(self):
+        session, _, _ = build_session([])
+        session._clock_skew_seconds = 600
+        self.assertIn("快 10 分钟", session._clock_skew_hint())
 
 
 class LoginTest(unittest.TestCase):

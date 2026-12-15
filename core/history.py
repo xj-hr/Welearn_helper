@@ -17,7 +17,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
-from .settings import default_config_dir
+from .settings import backup_corrupt_file, default_config_dir
 
 HISTORY_FILENAME = "history.json"
 MAX_RECORDS_PER_ACCOUNT = 200
@@ -87,8 +87,16 @@ def _record_from_dict(raw: Any) -> Optional[TaskRecord]:
 
 def _load(path: Path) -> History:
     try:
-        payload = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
+        text = path.read_text(encoding="utf-8")
+    except OSError:
+        return History()
+    except UnicodeDecodeError:
+        backup_corrupt_file(path, "执行记录")
+        return History()
+    try:
+        payload = json.loads(text)
+    except ValueError:
+        backup_corrupt_file(path, "执行记录")
         return History()
     if not isinstance(payload, dict):
         return History()

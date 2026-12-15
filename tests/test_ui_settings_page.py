@@ -26,6 +26,11 @@ class SettingsPageTest(unittest.TestCase):
         for title in ("存储", "安全与隐私", "合规与免责", "关于"):
             self.assertIn(title, texts)
 
+    def test_diagnostics_card_present(self):
+        texts = " ".join(label.text() for label in self.page.findChildren(QLabel))
+        self.assertIn("诊断", texts)
+        self.assertIn("tls_client", texts)
+
     def test_version_shown(self):
         texts = " ".join(label.text() for label in self.page.findChildren(QLabel))
         self.assertIn(APP_VERSION, texts)

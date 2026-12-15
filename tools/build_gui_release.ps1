@@ -152,6 +152,7 @@ $exe = Join-Path $dist "WelearnHelper-GUI.exe"
 $toc = & (Join-Path $venv "Scripts\pyi-archive_viewer.exe") -l $exe
 if (-not ($toc | Select-String "tls-client-64.dll")) { throw "产物缺少 tls_client DLL" }
 if (-not ($toc | Select-String "qwindows.dll")) { throw "产物缺少 Qt 平台插件" }
+if (-not ($toc | Select-String "app.ico")) { throw "产物缺少应用图标资源" }
 if ((Get-Item $exe).Length -lt 40MB) { throw "产物体积异常，疑似漏打包" }
 
 $vi = (Get-Item $exe).VersionInfo
@@ -167,6 +168,7 @@ if ($PfxPath -or $CertThumbprint) {
 
 # 无头启动自检：独立 APPDATA，验证日志目录创建
 $fakeAppData = Join-Path $build "smoke-appdata"
+Remove-Item -Recurse -Force $fakeAppData -ErrorAction SilentlyContinue
 New-Item -ItemType Directory -Force -Path $fakeAppData | Out-Null
 $oldAppData = $env:APPDATA
 $oldQt = $env:QT_QPA_PLATFORM
@@ -177,8 +179,22 @@ try {
     $proc = Start-Process $exe -PassThru
     Start-Sleep -Seconds 10
     if ($proc.HasExited) { throw "GUI 自检失败：进程提前退出（code=$($proc.ExitCode)）" }
-    if (-not (Test-Path (Join-Path $fakeAppData "WelearnHelper\logs"))) {
+    $logDir = Join-Path $fakeAppData "WelearnHelper\logs"
+    if (-not (Test-Path $logDir)) {
         throw "GUI 自检失败：未创建日志目录"
+    }
+    $logFile = Get-ChildItem $logDir -Filter "*.log" -ErrorAction SilentlyContinue |
+        Sort-Object LastWriteTime -Descending | Select-Object -First 1
+    if (-not $logFile) { throw "GUI 自检失败：未生成日志文件" }
+    $logText = Get-Content $logFile.FullName -Raw -Encoding UTF8
+    if ($logText -notmatch "启动 version=$([regex]::Escape($Version))") {
+        throw "GUI 自检失败：启动日志缺少版本标记"
+    }
+    if ($logText -notmatch "frozen=True") {
+        throw "GUI 自检失败：启动日志未标识打包运行"
+    }
+    if ($logText -notmatch "tls_client=(?!unknown)") {
+        throw "GUI 自检失败：启动日志缺少 tls_client 版本"
     }
 } finally {
     if ($proc -and -not $proc.HasExited) { Stop-Process -Id $proc.Id -Force }

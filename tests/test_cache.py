@@ -1,0 +1,49 @@
+import json
+import tempfile
+import unittest
+from pathlib import Path
+
+from core.cache import CourseCache
+
+
+class CourseCacheTest(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.cache = CourseCache(Path(self.tmp.name))
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def test_round_trip(self):
+        courses = [{"id": "295", "name": "课程", "percent": 25}]
+        self.cache.save("20230001", courses)
+
+        loaded = self.cache.load("20230001")
+        self.assertIsNotNone(loaded)
+        items, saved_at = loaded
+        self.assertEqual(items, courses)
+        self.assertTrue(saved_at)
+
+    def test_accounts_are_isolated(self):
+        self.cache.save("a", [{"id": "1", "name": "A", "percent": 1}])
+        self.assertIsNone(self.cache.load("b"))
+
+    def test_expired_cache_is_ignored(self):
+        self.cache.save("a", [{"id": "1", "name": "A", "percent": 1}])
+        path = next(Path(self.tmp.name).glob("courses-*.json"))
+        payload = json.loads(path.read_text(encoding="utf-8"))
+        payload["saved_at"] = "2000-01-01T00:00:00"
+        path.write_text(json.dumps(payload), encoding="utf-8")
+
+        self.assertIsNone(self.cache.load("a"))
+
+    def test_corrupt_cache_is_ignored(self):
+        self.cache.save("a", [{"id": "1", "name": "A", "percent": 1}])
+        path = next(Path(self.tmp.name).glob("courses-*.json"))
+        path.write_text("{bad", encoding="utf-8")
+
+        self.assertIsNone(self.cache.load("a"))
+
+
+if __name__ == "__main__":
+    unittest.main()
