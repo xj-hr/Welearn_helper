@@ -15,6 +15,7 @@ class TaskStore(QObject):
     state_changed = Signal(object)
     config_changed = Signal(object)
     log_added = Signal(object)
+    log_trimmed = Signal(object)
     logs_cleared = Signal()
     chapters_reset = Signal()
     chapter_updated = Signal(object)
@@ -51,7 +52,8 @@ class TaskStore(QObject):
         record = LogRecord(datetime.now(), level, source, message)
         self.logs.append(record)
         if len(self.logs) > self.MAX_LOGS:
-            del self.logs[0]
+            dropped = self.logs.pop(0)
+            self.log_trimmed.emit(dropped)
         self.log_added.emit(record)
 
     def clear_logs(self) -> None:

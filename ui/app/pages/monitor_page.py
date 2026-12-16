@@ -29,7 +29,6 @@ from ..core.contract import (
     ChapterRecord,
     Summary,
     TaskConfig,
-    TaskMode,
     TaskState,
 )
 from ..core.store import TaskStore
@@ -279,8 +278,7 @@ class MonitorPage(QWidget):
             self._tick(force=True)
 
     def _apply_buttons(self, state: TaskState) -> None:
-        pausable = self.store.config.mode is TaskMode.TIME
-        show_pause = pausable and state in (TaskState.RUNNING, TaskState.PAUSING)
+        show_pause = state in (TaskState.RUNNING, TaskState.PAUSING)
         self.pause_button.setVisible(show_pause)
         self.pause_button.setEnabled(state is TaskState.RUNNING)
 

@@ -1,4 +1,5 @@
 import unittest
+from unittest.mock import patch
 
 from tests.qt_support import HAS_QT, ensure_app
 
@@ -55,6 +56,17 @@ class LogPageTest(unittest.TestCase):
         self.store.add_log("info", "任务", "准备启动")
         self.page.search_edit.setText("课程")
         self.assertEqual(self.page.table.rowCount(), 1)
+
+    def test_log_limit_keeps_table_in_sync(self):
+        with patch.object(TaskStore, "MAX_LOGS", 5):
+            for index in range(8):
+                self.store.add_log("info", "任务", "m%d" % index)
+
+        self.assertEqual(len(self.store.logs), 5)
+        self.assertEqual(self.page.table.rowCount(), 5)
+        self.assertEqual(self.page.table.item(0, 3).text(), "m3")
+        self.assertEqual(self.page.table.item(4, 3).text(), "m7")
+        self.assertIn("共 5 条 · 显示 5 条", self.page.count_label.text())
 
 
 if __name__ == "__main__":

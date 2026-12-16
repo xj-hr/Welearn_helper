@@ -126,6 +126,10 @@ class ConfigPage(QWidget):
         self._restore_unit_index = self.settings.last_unit_index
         self._editable = True
         self._load_error = ""
+        self._unit_load_error = ""
+        self._chapter_load_error = ""
+        self._courses_username = ""
+        self._courses_loading = False
         self._chapters_loaded = False
         self._chapters_target = None
         self._pending_chapters = None
@@ -251,6 +255,7 @@ class ConfigPage(QWidget):
 
         self.unit_combo = QComboBox()
         self.course_error = self._error_label()
+        self.unit_error = self._error_label()
 
         grid.addWidget(QLabel("课程"), 0, 0)
         grid.addWidget(self.course_combo, 0, 1)
@@ -259,6 +264,7 @@ class ConfigPage(QWidget):
         grid.addWidget(QLabel("单元"), 1, 0)
         grid.addWidget(self.unit_combo, 1, 1, 1, 3)
         grid.addWidget(self.course_error, 2, 1, 1, 3)
+        grid.addWidget(self.unit_error, 3, 1, 1, 3)
         grid.setColumnStretch(1, 1)
 
         card.add_layout(grid)
@@ -586,7 +592,37 @@ class ConfigPage(QWidget):
         self.advanced_toggle.setArrowType(Qt.DownArrow if checked else Qt.RightArrow)
 
     def _on_account_edited(self, text: str) -> None:
-        self.account_changed.emit((text or "").strip())
+        name = (text or "").strip()
+        self.account_changed.emit(name)
+        if self._courses_loading or (
+            self.course_combo.currentData() is not None
+            and name != self._courses_username
+        ):
+            self._invalidate_account_target()
+            return
+        self._update_summary()
+
+    def _invalidate_account_target(self) -> None:
+        message = "账号已变更，请重新刷新课程"
+        self._courses_loading = False
+        self._courses_username = ""
+        self._courses_from_cache = False
+        self._load_error = message
+        self._unit_load_error = ""
+        self._chapter_load_error = ""
+        self._refresh_timer.stop()
+        self.refresh_button.setEnabled(self._editable)
+        self.refresh_button.setText("刷新")
+        self.course_combo.blockSignals(True)
+        self.course_combo.clear()
+        self.course_combo.addItem(message, None)
+        self.course_combo.blockSignals(False)
+        self.unit_combo.blockSignals(True)
+        self.unit_combo.clear()
+        self.unit_combo.addItem("全部单元", 0)
+        self.unit_combo.blockSignals(False)
+        self._reset_chapters(message)
+        self._refresh_validation()
         self._update_summary()
 
     # ---- 本地配置与队列 ----
@@ -770,6 +806,7 @@ class ConfigPage(QWidget):
         return (str(course_id), int(self.unit_combo.currentData() or 0))
 
     def _request_chapters(self) -> None:
+        self._chapter_load_error = ""
         self.chapter_list.blockSignals(True)
         self.chapter_list.clear()
         self.chapter_list.blockSignals(False)
@@ -794,6 +831,7 @@ class ConfigPage(QWidget):
     def set_chapters(self, payload: object) -> None:
         if not isinstance(payload, dict):
             return
+        self._chapter_load_error = ""
         target = (
             str(payload.get("course_id") or ""),
             _to_int(payload.get("unit_index"), 0),
@@ -1057,6 +1095,8 @@ class ConfigPage(QWidget):
         return TaskMode.ACCURACY if self.accuracy_card.radio.isChecked() else TaskMode.TIME
 
     def _request_units(self) -> None:
+        self._unit_load_error = ""
+        self._chapter_load_error = ""
         course_id = self.course_combo.currentData()
         self.unit_combo.blockSignals(True)
         self.unit_combo.clear()
@@ -1079,12 +1119,14 @@ class ConfigPage(QWidget):
         self._chapters_loaded = False
         self._chapters_target = None
         self._pending_chapters = None
+        self._chapter_load_error = ""
         self.chapter_status.setText(message)
         self._sync_chapter_buttons()
         self._refresh_validation()
         self._update_summary()
 
     def _finish_refresh(self) -> None:
+        self._courses_loading = False
         self._refresh_timer.stop()
         self.refresh_button.setEnabled(self._editable)
         self.refresh_button.setText("刷新")
@@ -1118,7 +1160,11 @@ class ConfigPage(QWidget):
 
     def _refresh_courses(self) -> None:
         self._load_error = ""
+        self._unit_load_error = ""
+        self._chapter_load_error = ""
         self._courses_from_cache = False
+        self._courses_username = ""
+        self._courses_loading = False
         username = self.username_edit.text().strip()
         password = self.password_edit.text()
 
@@ -1140,6 +1186,7 @@ class ConfigPage(QWidget):
         self.unit_combo.clear()
         self.unit_combo.addItem("等待课程列表…", 0)
         self.unit_combo.blockSignals(False)
+        self._courses_loading = True
         self._refresh_timer.start(REFRESH_TIMEOUT_MS)
         self.courses_requested.emit(username, password)
 
@@ -1150,7 +1197,16 @@ class ConfigPage(QWidget):
             return
         self.course_combo.setItemText(0, text)
 
-    def set_courses(self, items: list) -> None:
+    def set_courses(self, items: list, owner=None) -> None:
+        current_username = self.username_edit.text().strip()
+        if owner is not None and owner != current_username:
+            return
+        effective_username = owner if owner is not None else current_username
+        self._load_error = ""
+        self._unit_load_error = ""
+        self._chapter_load_error = ""
+        self._courses_username = ""
+        self._courses_from_cache = False
         self.course_combo.blockSignals(True)
         valid = [item for item in items if isinstance(item, dict)]
         try:
@@ -1160,7 +1216,6 @@ class ConfigPage(QWidget):
                 self._load_error = "账号下没有课程"
                 return
 
-            self._load_error = ""
             for item in valid:
                 name = str(item.get("name") or "")
                 percent = _to_int(item.get("percent"), 0)
@@ -1173,16 +1228,19 @@ class ConfigPage(QWidget):
                 index = self.course_combo.findData(target)
                 if index >= 0:
                     self.course_combo.setCurrentIndex(index)
+            self._courses_username = effective_username
         finally:
             self.course_combo.blockSignals(False)
             self._finish_refresh()
         self._courses_from_cache = False
-        if valid:
-            self.cache.save(self.username_edit.text().strip(), valid)
+        if valid and effective_username:
+            self.cache.save(effective_username, valid)
         self.store.add_log("info", "课程", f"已加载 {len(valid)} 门课程")
         self._request_units()
 
     def set_units(self, items: list) -> None:
+        self._unit_load_error = ""
+        self._chapter_load_error = ""
         self.unit_combo.blockSignals(True)
         valid = [item for item in items if isinstance(item, dict)]
         try:
@@ -1210,19 +1268,52 @@ class ConfigPage(QWidget):
             message = code
             code = ""
         self._load_error = _friendly_error(code, message)
+        self._unit_load_error = ""
+        self._chapter_load_error = ""
+        self._courses_username = ""
         self._refresh_timer.stop()
         self.course_combo.blockSignals(True)
         self.course_combo.clear()
         self.course_combo.addItem("课程加载失败，见下方提示", None)
         self.course_combo.blockSignals(False)
+        self.unit_combo.blockSignals(True)
+        self.unit_combo.clear()
+        self.unit_combo.addItem("全部单元", 0)
+        self.unit_combo.blockSignals(False)
         self._courses_from_cache = False
         if code in ("NETWORK_ERROR", "TIMEOUT"):
             cached = self.cache.load(self.username_edit.text().strip())
             if cached is not None:
                 self._apply_cached_courses(*cached)
+                self._courses_username = self.username_edit.text().strip()
         self._reset_chapters("等待课程信息…")
         self._finish_refresh()
         self.store.add_log("error", "课程", message or self._load_error)
+
+    def set_units_error(self, code: str, message: str = "") -> None:
+        if message == "" and code not in ERROR_CODES:
+            message = code
+            code = ""
+        self._unit_load_error = _friendly_error(code, message)
+        self._chapter_load_error = ""
+        self.unit_combo.blockSignals(True)
+        self.unit_combo.clear()
+        self.unit_combo.addItem("单元加载失败，见下方提示", None)
+        self.unit_combo.blockSignals(False)
+        self._reset_chapters("等待单元信息…")
+        self._refresh_validation()
+        self._update_summary()
+
+    def set_chapters_error(self, code: str, message: str = "") -> None:
+        if message == "" and code not in ERROR_CODES:
+            message = code
+            code = ""
+        friendly = _friendly_error(code, message)
+        self._chapter_load_error = friendly
+        self._reset_chapters("章节加载失败，见下方提示")
+        self._chapter_load_error = friendly
+        self._refresh_validation()
+        self._update_summary()
 
     def _apply_cached_courses(self, courses, saved_at: str) -> None:
         self.course_combo.blockSignals(True)
@@ -1261,7 +1352,11 @@ class ConfigPage(QWidget):
         elif self._courses_from_cache:
             errors["course"] = "离线缓存不可启动任务，请先刷新课程"
 
-        if self._chapters_loaded:
+        if self._unit_load_error:
+            errors["unit"] = self._unit_load_error
+        if self._chapter_load_error:
+            errors["chapters"] = self._chapter_load_error
+        elif self._chapters_loaded:
             if self.chapter_list.count() == 0:
                 errors["chapters"] = "该单元没有章节"
             elif not self._selected_chapter_ids():
@@ -1284,6 +1379,7 @@ class ConfigPage(QWidget):
         self._show_error(
             self.course_error, self._load_error or errors.get("course")
         )
+        self._show_error(self.unit_error, errors.get("unit"))
         self._show_error(self.chapter_error, errors.get("chapters"))
         self._show_error(self.param_error, errors.get("param"))
         self._mark_error(self.username_edit, "username" in errors)

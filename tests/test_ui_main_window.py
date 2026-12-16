@@ -180,6 +180,68 @@ class MainWindowTest(unittest.TestCase):
         )
         self.assertTrue(self.window.config_page.refresh_button.isEnabled())
 
+    def test_monitor_pause_visible_for_both_modes(self):
+        self.window.store.set_config(make_config(TaskMode.ACCURACY))
+        self.window.store.set_state(TaskState.RUNNING)
+        self.assertFalse(self.window.monitor_page.pause_button.isHidden())
+
+        self.window.store.set_state(TaskState.IDLE)
+        self.window.store.set_config(make_config(TaskMode.TIME))
+        self.window.store.set_state(TaskState.RUNNING)
+        self.assertFalse(self.window.monitor_page.pause_button.isHidden())
+
+    def test_close_retry_after_declined_timeout(self):
+        self.window.client.is_busy = lambda: True
+        self.window.client.shutdown = lambda: None
+
+        first = QCloseEvent()
+        self.window.closeEvent(first)
+        self.assertTrue(self.window._closing)
+        self.assertTrue(self.window._close_timer.isActive())
+
+        with patch.object(
+            QMessageBox, "question", return_value=QMessageBox.No
+        ), patch("app.main_window.os._exit"):
+            self.window._on_close_timeout()
+
+        self.assertFalse(self.window._closing)
+        second = QCloseEvent()
+        self.window.closeEvent(second)
+        self.assertTrue(self.window._closing)
+        self.assertTrue(self.window._close_timer.isActive())
+        self.assertFalse(second.isAccepted())
+
+        self.window._close_timer.stop()
+        self.window._closing = False
+        self.window.client.is_busy = lambda: False
+
+    def test_prep_failed_owned_ignores_stale_username(self):
+        page = self.window.config_page
+        page.username_edit.setText("20230001")
+        before = page.course_error.text()
+
+        self.window._on_prep_failed_owned(
+            "old-user", "NETWORK_ERROR", "GET https://example timed out"
+        )
+        self.assertEqual(page.course_error.text(), before)
+
+        self.window._on_prep_failed_owned(
+            "20230001", "NETWORK_ERROR", "GET https://example timed out"
+        )
+        self.assertIn("连接超时", page.course_error.text())
+
+    def test_units_failed_keeps_loaded_course(self):
+        page = self.window.config_page
+        page.username_edit.setText("20230001")
+        page.set_courses([{"id": "295", "name": "课程", "percent": 25}])
+        page.set_units([{"index": 1, "unitname": "Unit 01", "name": "U1", "visible": True}])
+
+        self.window._on_units_failed("NETWORK_ERROR", "GET https://example timed out")
+
+        self.assertEqual(page.course_combo.currentData(), "295")
+        self.assertIn("连接超时", page.unit_error.text())
+        self.assertFalse(page.start_button.isEnabled())
+
 
 if __name__ == "__main__":
     unittest.main()

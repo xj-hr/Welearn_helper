@@ -495,6 +495,84 @@ class ConfigPageTest(unittest.TestCase):
     def test_to_int_handles_overflow(self):
         self.assertEqual(_to_int(float("inf"), 7), 7)
 
+    def test_username_change_invalidates_loaded_courses(self):
+        self.fill_account()
+        self.load_target()
+        self.assertTrue(self.page.start_button.isEnabled())
+
+        self.page.username_edit.setText("20230002")
+
+        self.assertIsNone(self.page.course_combo.currentData())
+        self.assertFalse(self.page.start_button.isEnabled())
+        self.assertIsNone(self.page.build_config(show_errors=True))
+        self.assertIn("账号已变更", self.page.course_error.text())
+
+    def test_refresh_inflight_username_change_discards_stale_response(self):
+        self.fill_account()
+        self.page._refresh_courses()
+        self.assertTrue(self.page._courses_loading)
+
+        self.page.username_edit.setText("20230002")
+        self.assertFalse(self.page._courses_loading)
+        self.assertTrue(self.page.refresh_button.isEnabled())
+
+        self.page.set_courses(COURSES, owner="20230001")
+        self.assertIsNone(self.page.course_combo.currentData())
+        self.assertIn("账号已变更", self.page.course_combo.currentText())
+        self.assertIsNone(self.page.cache.load("20230001"))
+        self.assertIsNone(self.page.cache.load("20230002"))
+
+        self.page.set_courses(COURSES, owner="20230002")
+        self.assertEqual(self.page.course_combo.count(), 2)
+        self.assertIsNotNone(self.page.cache.load("20230002"))
+
+    def test_unit_error_preserves_course_and_blocks_start(self):
+        self.fill_account()
+        self.load_target()
+
+        self.page.set_units_error("NETWORK_ERROR", "GET https://example timed out")
+
+        self.assertEqual(self.page.course_combo.currentData(), "295")
+        self.assertIsNone(self.page.unit_combo.currentData())
+        self.assertIn("连接超时", self.page.unit_error.text())
+        self.assertTrue(self.page.unit_error.isVisibleTo(self.page))
+        self.assertFalse(self.page.start_button.isEnabled())
+        self.assertIsNone(self.page.build_config(show_errors=True))
+
+        self.page.set_units(UNITS)
+        self.assertEqual(self.page.unit_error.text(), "")
+        self.assertFalse(self.page.unit_error.isVisibleTo(self.page))
+
+    def test_chapter_error_preserves_course_and_unit_and_blocks_start(self):
+        self.fill_account()
+        self.load_target()
+        self.page.unit_combo.setCurrentIndex(1)
+        self.page.set_chapters(
+            {
+                "course_id": "295",
+                "unit_index": 1,
+                "items": [
+                    {
+                        "id": "9001",
+                        "name": "A",
+                        "unit_index": 1,
+                        "unit_name": "Unit 01",
+                        "completed": False,
+                        "visible": True,
+                    }
+                ],
+            }
+        )
+
+        self.page.set_chapters_error("PLATFORM_CHANGED", "章节列表响应缺少 info")
+
+        self.assertEqual(self.page.course_combo.currentData(), "295")
+        self.assertEqual(self.page.unit_combo.currentData(), 1)
+        self.assertIn("平台响应异常", self.page.chapter_error.text())
+        self.assertTrue(self.page.chapter_error.isVisibleTo(self.page))
+        self.assertFalse(self.page.start_button.isEnabled())
+        self.assertIsNone(self.page.build_config(show_errors=True))
+
     def test_prep_error_uses_friendly_message(self):
         self.page.set_prep_error("NETWORK_ERROR", "GET https://example 失败")
         self.assertIn("网络连接失败", self.page.course_error.text())

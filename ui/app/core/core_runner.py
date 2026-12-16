@@ -91,6 +91,9 @@ class _RunnerWorker(QThread):
         self.mode = mode
         self.config: Optional[UiTaskConfig] = config
         self.code = 0
+        self.request_username = (
+            config.username if config is not None else runner._username
+        )
 
     # ---- 事件转译 ----
 
@@ -277,12 +280,12 @@ class _RunnerWorker(QThread):
                 self.runner.prep_stage.emit("正在获取课程…")
                 http, courses = self._with_relogin(http, list_courses)
                 self.runner.prep_stage.emit("正在解析课程…")
-                self.runner.courses_ready.emit(
-                    [
-                        {"id": course.id, "name": course.name, "percent": course.percent}
-                        for course in courses
-                    ]
-                )
+                payload = [
+                    {"id": course.id, "name": course.name, "percent": course.percent}
+                    for course in courses
+                ]
+                self.runner.courses_ready.emit(payload)
+                self.runner.courses_ready_owned.emit(self.request_username, payload)
             elif self.mode == "units":
                 self.runner.prep_stage.emit("正在获取课程信息…")
                 http, meta = self._with_relogin(
@@ -372,7 +375,15 @@ class _RunnerWorker(QThread):
     def _fail(self, code: str, message: str, terminal: bool) -> None:
         log_line("error", "任务", "%s: %s" % (code, message), self.runner._username)
         if self.mode in ("courses", "units", "chapters"):
-            self.runner.prep_failed.emit(code, message)
+            if self.mode == "courses":
+                self.runner.prep_failed.emit(code, message)
+                self.runner.prep_failed_owned.emit(
+                    self.request_username, code, message
+                )
+            elif self.mode == "units":
+                self.runner.units_failed.emit(code, message)
+            else:
+                self.runner.chapters_failed.emit(code, message)
             return
         self.runner.error_raised.emit(code, message)
         if terminal and not self.runner._terminal_seen.is_set():
@@ -393,10 +404,14 @@ def _core_range(param):
 
 class CoreRunner(QObject):
     courses_ready = Signal(list)
+    courses_ready_owned = Signal(str, list)
     units_ready = Signal(list)
     chapters_ready = Signal(object)
     prep_stage = Signal(str)
     prep_failed = Signal(str, str)
+    prep_failed_owned = Signal(str, str, str)
+    units_failed = Signal(str, str)
+    chapters_failed = Signal(str, str)
     error_raised = Signal(str, str)
 
     state_changed = Signal(object)
@@ -442,6 +457,9 @@ class CoreRunner(QObject):
     def request_units(self, course_id: str) -> None:
         if not self._username:
             self.prep_failed.emit("CONFIG_INVALID", "请先填写账号并刷新课程")
+            self.prep_failed_owned.emit(
+                self._username, "CONFIG_INVALID", "请先填写账号并刷新课程"
+            )
             return
         config = UiTaskConfig(
             username=self._username,
@@ -453,6 +471,9 @@ class CoreRunner(QObject):
     def request_chapters(self, course_id: str, unit_index: int) -> None:
         if not self._username:
             self.prep_failed.emit("CONFIG_INVALID", "请先填写账号并刷新课程")
+            self.prep_failed_owned.emit(
+                self._username, "CONFIG_INVALID", "请先填写账号并刷新课程"
+            )
             return
         config = UiTaskConfig(
             username=self._username,

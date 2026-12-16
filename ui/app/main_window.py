@@ -294,11 +294,13 @@ class MainWindow(QMainWindow):
         self.config_page.courses_requested.connect(self.client.prepare)
         self.config_page.units_requested.connect(self.client.request_units)
         self.config_page.chapters_requested.connect(self.client.request_chapters)
-        self.client.courses_ready.connect(self.config_page.set_courses)
+        self.client.courses_ready_owned.connect(self._on_courses_owned)
         self.client.units_ready.connect(self.config_page.set_units)
         self.client.chapters_ready.connect(self.config_page.set_chapters)
         self.client.prep_stage.connect(self.config_page.set_prep_stage)
-        self.client.prep_failed.connect(self._on_prep_failed)
+        self.client.prep_failed_owned.connect(self._on_prep_failed_owned)
+        self.client.units_failed.connect(self._on_units_failed)
+        self.client.chapters_failed.connect(self._on_chapters_failed)
         self.client.error_raised.connect(
             lambda code, message: self.store.add_log("error", "适配层", f"{code}: {message}")
         )
@@ -308,6 +310,7 @@ class MainWindow(QMainWindow):
         self.client.chapter_updated.connect(self.store.upsert_chapter)
         self.client.summary_ready.connect(self._on_summary)
         self.client.finished.connect(self._on_runner_finished)
+        self.client.finished.connect(self._on_close_ready)
 
         self.config_page.start_requested.connect(self._start_task)
         self.config_page.queue_start_requested.connect(self._start_queue)
@@ -461,9 +464,25 @@ class MainWindow(QMainWindow):
         self.store.add_log("warning", "任务", "收到停止请求，等待当前请求结束")
         self.client.request_stop()
 
+    def _on_courses_owned(self, username: str, items: list) -> None:
+        self.config_page.set_courses(items, owner=username)
+
     def _on_prep_failed(self, code: str, message: str) -> None:
         self.config_page.set_prep_error(code, message)
         self.store.add_log("error", "课程", f"{code}: {message}")
+
+    def _on_prep_failed_owned(self, username: str, code: str, message: str) -> None:
+        if username != self.config_page.username_edit.text().strip():
+            return
+        self._on_prep_failed(code, message)
+
+    def _on_units_failed(self, code: str, message: str) -> None:
+        self.config_page.set_units_error(code, message)
+        self.store.add_log("error", "单元", f"{code}: {message}")
+
+    def _on_chapters_failed(self, code: str, message: str) -> None:
+        self.config_page.set_chapters_error(code, message)
+        self.store.add_log("error", "章节", f"{code}: {message}")
 
     def _on_summary(self, summary: Summary) -> None:
         self.store.set_summary(summary)
@@ -509,10 +528,10 @@ class MainWindow(QMainWindow):
                     "任务",
                     "正在停止任务，最多等待 %d 秒" % (CLOSE_WAIT_MS // 1000),
                 )
-                self.client.finished.connect(self._on_close_ready)
-                self._close_timer = QTimer(self)
-                self._close_timer.setSingleShot(True)
-                self._close_timer.timeout.connect(self._on_close_timeout)
+                if self._close_timer is None:
+                    self._close_timer = QTimer(self)
+                    self._close_timer.setSingleShot(True)
+                    self._close_timer.timeout.connect(self._on_close_timeout)
                 self._close_timer.start(CLOSE_WAIT_MS)
             self.client.shutdown()
             event.ignore()
@@ -543,3 +562,5 @@ class MainWindow(QMainWindow):
             self.store.add_log("warning", "任务", "用户选择强制退出")
             QApplication.processEvents()
             os._exit(1)
+        self._closing = False
+        self.store.add_log("info", "任务", "继续等待任务线程结束")

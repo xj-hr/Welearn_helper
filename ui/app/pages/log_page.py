@@ -55,6 +55,7 @@ class LogPage(QWidget):
     def __init__(self, store: TaskStore, parent=None) -> None:
         super().__init__(parent)
         self.store = store
+        self._row_records: list[LogRecord] = []
         self._build()
         self._connect()
         self._rebuild()
@@ -136,6 +137,7 @@ class LogPage(QWidget):
 
     def _connect(self) -> None:
         self.store.log_added.connect(self._on_log_added)
+        self.store.log_trimmed.connect(self._on_log_trimmed)
         self.store.logs_cleared.connect(self._rebuild)
         self.level_combo.currentIndexChanged.connect(self._rebuild)
         self.search_edit.textChanged.connect(self._rebuild)
@@ -161,9 +163,17 @@ class LogPage(QWidget):
                 self.table.scrollToBottom()
         self._update_view()
 
+    def _on_log_trimmed(self, record: LogRecord) -> None:
+        for index, existing in enumerate(self._row_records):
+            if existing is record:
+                self.table.removeRow(index)
+                del self._row_records[index]
+                return
+
     def _append_row(self, record: LogRecord) -> None:
         row = self.table.rowCount()
         self.table.insertRow(row)
+        self._row_records.append(record)
 
         time_item = QTableWidgetItem(record.ts.strftime("%H:%M:%S"))
         time_item.setForeground(QColor(COLORS["text_muted"]))
@@ -187,6 +197,7 @@ class LogPage(QWidget):
 
     def _rebuild(self, *_) -> None:
         self.table.setRowCount(0)
+        self._row_records = []
         for record in self.store.logs:
             if self._matches(record):
                 self._append_row(record)
