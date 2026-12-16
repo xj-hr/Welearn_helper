@@ -29,6 +29,10 @@ class SettingsRoundTripTest(unittest.TestCase):
         self.assertFalse(self.path.exists())
         backups = list(Path(self.tmp.name).glob("settings.json.corrupt-*.bak"))
         self.assertEqual(len(backups), 1)
+        self.assertRegex(
+            backups[0].name,
+            r"^settings\.json\.corrupt-\d{8}-\d{6}-\d{6}\.bak$",
+        )
 
     def test_round_trip(self):
         settings = AppSettings(
@@ -60,6 +64,38 @@ class SettingsRoundTripTest(unittest.TestCase):
 
         self.assertNotIn("password", text.lower())
         self.assertNotIn("pwd", payload)
+        self.assertEqual(
+            set(payload),
+            {
+                "usernames",
+                "last_username",
+                "last_mode",
+                "last_course_id",
+                "last_unit_index",
+                "accuracy",
+                "duration",
+            },
+        )
+
+    def test_save_creates_nested_parent_directories(self):
+        nested = Path(self.tmp.name) / "nested" / "deeper" / "settings.json"
+
+        save_settings(AppSettings(last_username="u1"), nested)
+
+        self.assertTrue(nested.exists())
+        self.assertEqual(load_settings(nested).last_username, "u1")
+
+    def test_load_partial_settings_uses_defaults(self):
+        self.path.write_text(
+            json.dumps({"last_mode": "bad", "last_unit_index": "-2"}),
+            encoding="utf-8",
+        )
+
+        loaded = load_settings(self.path)
+
+        self.assertEqual(loaded.last_mode, "accuracy")
+        self.assertEqual(loaded.last_unit_index, 0)
+        self.assertEqual(loaded.last_course_id, "")
 
     def test_missing_file_returns_defaults(self):
         loaded = load_settings(Path(self.tmp.name) / "missing.json")
@@ -95,6 +131,10 @@ class ConfigDirWriteTest(unittest.TestCase):
             blocked = Path(name) / "blocked"
             blocked.write_text("x", encoding="utf-8")
             self.assertFalse(_is_writable(blocked))
+
+    def test_nested_directory_is_writable(self):
+        with tempfile.TemporaryDirectory() as name:
+            self.assertTrue(_is_writable(Path(name) / "nested" / "dir"))
 
 
 if __name__ == "__main__":

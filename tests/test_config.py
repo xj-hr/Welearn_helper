@@ -54,10 +54,10 @@ class TaskConfigTest(unittest.TestCase):
     def test_sample(self):
         rng = random.Random(7)
         self.assertEqual(RangeParam(mode="fixed", fixed=42).sample(rng), 42)
-        for _ in range(20):
-            value = RangeParam(mode="random", minimum=95, maximum=100).sample(rng)
-            self.assertGreaterEqual(value, 95)
-            self.assertLessEqual(value, 100)
+        param = RangeParam(mode="random", fixed=50, minimum=95, maximum=100)
+        values = [param.sample(rng) for _ in range(20)]
+        self.assertTrue(all(95 <= value <= 100 for value in values))
+        self.assertGreater(len(set(values)), 1)
 
 
 if __name__ == "__main__":

@@ -2,6 +2,7 @@ import asyncio
 import json
 import unittest
 
+from core import platform
 from core.config import RangeParam, TaskConfig, TaskMode
 from core.course import CourseMeta
 from core.errors import CancelledError, ConfigError, SecurityCheckError
@@ -128,6 +129,28 @@ class SimulateChapterTest(unittest.TestCase):
             [event for event in self.events.events if isinstance(event, ChapterEvent)][-1].duration_ms,
             int,
         )
+
+    def test_request_url_and_headers(self):
+        http = HttpClient(
+            RecordingHttp(
+                [
+                    FakeResponse(payload={"comment": "{}"}),
+                    FakeResponse(text=""),
+                    FakeResponse(text=""),
+                ]
+            )
+        )
+        ok = asyncio.run(
+            simulate_chapter(http, META, chapter_chapter(), 2, self.events, _cancel(), fast_sleep)
+        )
+        self.assertTrue(ok)
+        self.assertEqual(len(http.raw.calls), 3)
+        for call in http.raw.calls:
+            self.assertEqual(call["method"], "POST")
+            self.assertEqual(call["url"], platform.SCO_AJAX_URL)
+            self.assertEqual(
+                call["headers"], {"Referer": platform.STUDY_COURSE_REFERER}
+            )
 
     def test_retry_when_data_invalid(self):
         http = HttpClient(

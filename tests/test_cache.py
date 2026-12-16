@@ -44,6 +44,35 @@ class CourseCacheTest(unittest.TestCase):
 
         self.assertIsNone(self.cache.load("a"))
 
+    def test_blank_username_is_not_persisted_or_loaded(self):
+        self.cache.save("", [{"id": "1", "name": "A", "percent": 1}])
+        self.cache.save("   ", [{"id": "1", "name": "A", "percent": 1}])
+
+        self.assertEqual(list(Path(self.tmp.name).glob("courses-*.json")), [])
+        self.assertIsNone(self.cache.load(""))
+        self.assertIsNone(self.cache.load("   "))
+
+    def test_saved_schema_and_invalid_fields(self):
+        items = [
+            {"name": "无 id", "percent": "bad"},
+            {"id": "2", "name": "课程2", "percent": "bad"},
+        ]
+        self.cache.save("a", items)
+        path = next(Path(self.tmp.name).glob("courses-*.json"))
+        payload = json.loads(path.read_text(encoding="utf-8"))
+
+        self.assertEqual(payload["version"], 1)
+        self.assertEqual(
+            payload["courses"],
+            [
+                {"id": "", "name": "无 id", "percent": 0},
+                {"id": "2", "name": "课程2", "percent": 0},
+            ],
+        )
+        loaded = self.cache.load("a")
+        self.assertIsNotNone(loaded)
+        self.assertEqual(loaded[0], [{"id": "2", "name": "课程2", "percent": 0}])
+
 
 if __name__ == "__main__":
     unittest.main()

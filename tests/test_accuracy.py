@@ -167,9 +167,12 @@ class AccuracyRunTest(unittest.TestCase):
         self.assertIn("sco=9001", calls[0]["headers"]["Referer"])
 
     def test_random_accuracy_in_range(self):
-        responses = base_responses([chapter("9001", "A")])
+        responses = base_responses([chapter("9001", "A"), chapter("9002", "B")])
         responses.extend(
             [
+                FakeResponse(text=""),
+                FakeResponse(text='{"ret":0}'),
+                FakeResponse(text='{"ret":0}'),
                 FakeResponse(text=""),
                 FakeResponse(text='{"ret":0}'),
                 FakeResponse(text='{"ret":0}'),
@@ -177,15 +180,19 @@ class AccuracyRunTest(unittest.TestCase):
         )
         http = HttpClient(RecordingHttp(responses))
         config = make_config(
-            accuracy=RangeParam(mode="random", fixed=100, minimum=95, maximum=100)
+            accuracy=RangeParam(mode="random", fixed=50, minimum=95, maximum=100)
         )
         run_accuracy(http, config, self.events, rng=random.Random(3))
 
-        crate = json.loads(
-            http.raw.calls[6]["data"]["data"].split("[INTERACTIONINFO]")[0]
-        )["cmi"]["score"]["scaled"]
-        self.assertGreaterEqual(int(crate), 95)
-        self.assertLessEqual(int(crate), 100)
+        crates = [
+            json.loads(call["data"]["data"].split("[INTERACTIONINFO]")[0])["cmi"]["score"]["scaled"]
+            for call in http.raw.calls
+            if call.get("method") == "POST"
+            and call["data"].get("action") == "setscoinfo"
+        ]
+        self.assertEqual(len(crates), 2)
+        self.assertTrue(all(95 <= int(crate) <= 100 for crate in crates))
+        self.assertGreater(len(set(crates)), 1)
 
     def test_way1_failure_marks_failed(self):
         responses = base_responses([chapter("9001", "A")])

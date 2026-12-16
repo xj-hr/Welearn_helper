@@ -5,7 +5,7 @@ from datetime import datetime, timedelta, timezone
 from email.utils import format_datetime
 from unittest import mock
 
-from core.auth import LoginPolicy, WelearnSession
+from core.auth import LoginPolicy, WelearnSession, _apply_jitter
 from core.errors import AuthError, NetworkError, PlatformChangedError
 from core.http import HttpClient, LOGIN_URL, PRELOGIN_URL, generate_cipher_text
 
@@ -42,6 +42,33 @@ class ClockSkewTest(unittest.TestCase):
         session._clock_skew_seconds = 600
         self.assertIn("快 10 分钟", session._clock_skew_hint())
 
+    def test_clock_skew_hint_warns_at_exact_limit(self):
+        session, _, _ = build_session([])
+        session._clock_skew_seconds = 300
+        self.assertIn("快 5 分钟", session._clock_skew_hint())
+
+    def test_server_clock_skew_handles_missing_or_bad_headers(self):
+        server = datetime.now(timezone.utc) - timedelta(seconds=930)
+        lowercase = FakeResponse(
+            headers={"date": format_datetime(server, usegmt=True)}
+        )
+
+        self.assertEqual(WelearnSession._server_clock_skew(object()), 0)
+        self.assertEqual(
+            WelearnSession._server_clock_skew(FakeResponse(headers={"Date": "bad"})),
+            0,
+        )
+        self.assertGreaterEqual(
+            WelearnSession._server_clock_skew(lowercase), 920
+        )
+
+    def test_apply_jitter_ratio_one_scales_to_upper_bound(self):
+        class _FixedRng:
+            def uniform(self, lower, upper):
+                return 1.0
+
+        self.assertEqual(_apply_jitter(100.0, 1.0, _FixedRng()), 200.0)
+
 
 class LoginTest(unittest.TestCase):
     def test_success_sequence(self):
@@ -72,6 +99,29 @@ class LoginTest(unittest.TestCase):
 
         messages = [event.message for event in events.events]
         self.assertIn("登录成功", messages)
+
+    def test_login_warns_on_clock_skew(self):
+        server = datetime.now(timezone.utc) - timedelta(seconds=930)
+        session, http, events = build_session(
+            [
+                FakeResponse(
+                    headers={
+                        "Location": LOCATION,
+                        "Date": format_datetime(server, usegmt=True),
+                    }
+                ),
+                FakeResponse(payload={"code": 0, "data": "/next"}),
+                FakeResponse(status_code=200),
+            ]
+        )
+
+        session.login("u123", "p123")
+
+        self.assertEqual(len(http.raw.calls), 3)
+        messages = [event.message for event in events.events]
+        self.assertTrue(
+            any("系统时间与服务器相差 15 分钟" in message for message in messages)
+        )
 
     def test_wrong_password(self):
         session, http, _ = build_session(

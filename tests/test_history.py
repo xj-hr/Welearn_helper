@@ -1,3 +1,4 @@
+import json
 import tempfile
 import unittest
 from pathlib import Path
@@ -63,6 +64,74 @@ class HistoryTest(unittest.TestCase):
         self.assertEqual(record.executed_ids, ["9001", "9002"])
         self.assertEqual(record.succeeded, 1)
         self.assertEqual(record.failed, 1)
+
+    def test_record_key_and_raw_disk_schema(self):
+        self.assertEqual(record_key("295", 1, "time"), "295:1:time")
+        store = HistoryStore(self.path)
+        store.remember_selection("u1", "295", 1, "time", ["9001"], False)
+        store.remember_result("u1", "295", 1, "time", ["9001"], 1, 0)
+
+        payload = json.loads(self.path.read_text(encoding="utf-8"))
+        self.assertEqual(payload["version"], 1)
+        record = payload["accounts"]["u1"]["295:1:time"]
+        self.assertEqual(
+            set(record),
+            {
+                "executed_ids",
+                "selected_ids",
+                "selection_saved",
+                "skip_completed",
+                "succeeded",
+                "failed",
+                "updated_at",
+                "has_run",
+            },
+        )
+        self.assertEqual(record["executed_ids"], ["9001"])
+        self.assertEqual(record["selected_ids"], ["9001"])
+        self.assertTrue(record["selection_saved"])
+        self.assertFalse(record["skip_completed"])
+        self.assertEqual(record["succeeded"], 1)
+        self.assertEqual(record["failed"], 0)
+        self.assertTrue(record["has_run"])
+        self.assertTrue(record["updated_at"])
+
+    def test_loaded_record_fields_are_normalized(self):
+        payload = {
+            "version": 1,
+            "accounts": {
+                "u1": {
+                    "295:1:time": {
+                        "executed_ids": ["9001", "", "9001", " 9002 "],
+                        "selected_ids": ["", "9003", "9003"],
+                        "succeeded": -5,
+                        "failed": "bad",
+                        "skip_completed": 0,
+                        "has_run": 1,
+                    },
+                    "295:2:time": {"succeeded": 3, "failed": 2},
+                }
+            },
+        }
+        self.path.write_text(json.dumps(payload), encoding="utf-8")
+
+        record = HistoryStore(self.path).get("u1", "295", 1, "time")
+        self.assertIsNotNone(record)
+        self.assertEqual(record.executed_ids, ["9001", "9002"])
+        self.assertEqual(record.selected_ids, ["9003"])
+        self.assertEqual(record.succeeded, 0)
+        self.assertEqual(record.failed, 0)
+        self.assertFalse(record.skip_completed)
+        self.assertFalse(record.selection_saved)
+        self.assertTrue(record.has_run)
+        self.assertEqual(record.updated_at, "")
+
+        valid = HistoryStore(self.path).get("u1", "295", 2, "time")
+        self.assertIsNotNone(valid)
+        self.assertEqual(valid.succeeded, 3)
+        self.assertEqual(valid.failed, 2)
+        self.assertTrue(valid.skip_completed)
+        self.assertFalse(valid.has_run)
 
     def test_records_are_capped_per_account(self):
         store = HistoryStore(self.path)

@@ -5,6 +5,7 @@ from core.http import (
     BUSINESS_TIMEOUT_SECONDS,
     LOGIN_TIMEOUT_SECONDS,
     HttpClient,
+    _detect_timeout_keyword,
 )
 
 from tests.fakes import FakeResponse, RecordingHttp
@@ -57,6 +58,20 @@ class TimeoutKeywordTest(unittest.TestCase):
 
         self.assertEqual(raw.kwargs, {"timeout": 10})
 
+    def test_signature_failure_falls_back_to_timeout_keyword(self):
+        class _BadSignatureSession:
+            execute_request = dict
+
+        self.assertEqual(_detect_timeout_keyword(_BadSignatureSession()), "timeout")
+
+    def test_timeout_seconds_branch_removes_legacy_timeout(self):
+        raw = _TimeoutSecondsSession()
+        http = HttpClient(raw, timeout=10)
+
+        http.get("https://x", timeout=99)
+
+        self.assertEqual(raw.kwargs, {"timeout_seconds": 10})
+
 
 class HttpClientRetryTest(unittest.TestCase):
     def test_retries_get_then_succeeds(self):
@@ -88,6 +103,14 @@ class HttpClientRetryTest(unittest.TestCase):
         with self.assertRaises(NetworkError):
             http.get("https://x")
         self.assertEqual(len(raw.calls), 2)
+
+    def test_preserves_target_url(self):
+        raw = RecordingHttp([FakeResponse(text="ok")])
+        http = HttpClient(raw, timeout=10)
+
+        http.get("https://target")
+
+        self.assertEqual(raw.calls[0]["url"], "https://target")
 
 
 class SessionRecoveryTest(unittest.TestCase):
