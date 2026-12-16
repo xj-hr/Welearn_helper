@@ -168,7 +168,7 @@ class MainWindow(QMainWindow):
 
         layout.addStretch()
 
-        note = QLabel("凭据仅保存在本次运行的内存中，任务结束后清除，不写入磁盘。")
+        note = QLabel("用户名与执行记录保存在本地配置目录；密码不写入磁盘与日志，仅在程序运行期间保留在内存中。")
         note.setObjectName("SpineNote")
         note.setWordWrap(True)
         layout.addWidget(note)

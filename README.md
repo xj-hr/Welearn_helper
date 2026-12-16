@@ -16,14 +16,14 @@ WeLearn 平台（上海外语教育出版社）课程辅助工具，提供 CLI �
 |---|---|
 | 更新日期 | 2026-12-16 |
 | 分支 | `main` |
-| 最新提交 | `4ce372d docs: 同步 limitations.md 日期与代码基线` |
-| 最新代码提交 | `122c545 fix: 修正 sidecar 看门狗暂停误报与正确率暂停状态（B4）` |
+| 最新提交 | `a07c25d docs: 记录 GUI 发布包重建与交接快照更新` |
+| 最新代码提交 | `122c545 fix: 修正 sidecar 看门狗暂停误报与正确率暂停状态（B4）`；工作区含 UI 审计阶段 1 修复（D38–D44）待提交 |
 | 同步状态 | 已推送至 `fork/main`（`xj-hr/Welearn_helper`）；`origin/main` 因账号 `xj-hr` 无写权限（403）未同步 |
-| 工作区 | 干净 |
-| 测试 | 268 个通过（1 个真实冒烟默认跳过，WSL Python 3.12.3）；Python 3.9 容器与 CI 未在本次重跑，保留 195 项旧记录 |
-| 阶段 | 阶段 2 W1–W6 完成；D0–D24 与 D25–D37（B1–B4）全部确认修复；23 条限制无待优化项（已解决 18、已缓解 3、已接受 2） |
-| 当前阻塞 | 无代码签名证书，发布产物仍为 `NotSigned`；干净 Windows 机器验证未执行 |
-| 下一步 | 在故障电脑复验 D24 与 B1–B4 修复；获取证书后签名发布包并打 tag |
+| 工作区 | 有未提交改动：阶段 1 P1 修复、根目录 exe 重建与审计文档 |
+| 测试 | 275 个通过（1 个真实冒烟默认跳过，WSL Python 3.12.3）；Python 3.9 容器与 CI 未在本次重跑，保留 195 项旧记录 |
+| 阶段 | 阶段 2 W1–W6 完成；D0–D24 与 D25–D37（B1–B4）全部确认修复；UI 审计阶段 1 P1 缺陷 D38–D44 完成修复；23 条限制无待优化项（已解决 18、已缓解 3、已接受 2） |
+| 当前阻塞 | 无代码签名证书，发布产物仍为 `NotSigned`；用户于 2026-12-16 确认 release 包 exe 在干净 Windows 真实任务流程通过（未附命令输出），新根目录 exe 未在干净 Windows 复验 |
+| 下一步 | 提交阶段 1 修复与文档；继续 V2 阶段 2 系统补盲；获取证书后签名发布包并打 tag |
 
 ## 快速开始
 
@@ -35,7 +35,7 @@ WeLearn 平台（上海外语教育出版社）课程辅助工具，提供 CLI �
 | Windows 解释器 | `python` 为 msys64 3.14.6，无 pip，未验证可运行 |
 | 脚本依赖 | `requirement.txt`：`tls_client`、`typing_extensions` |
 | GUI 依赖 | PySide6 6.12.0，仅用于 `ui/`；安装见 `requirements-ui.txt`（含 `requirement.txt`） |
-| 打包 | 根目录 `WelearnHelper-GUI.exe` 为开发构建；发布包由 `tools/build_gui_release.ps1` 生成到 `release/WelearnHelper-GUI-0.4.0-win64/`（含图标、版本资源、SHA256 与 GPLv3 材料）；`一键启动.bat`；`main.exe` 与 `dist/main.exe` 为 2026-11-26 重建的 CLI 产物；Docker 镜像 `welearn-helper:20261126`/`:latest` |
+| 打包 | 根目录 `WelearnHelper-GUI.exe` 为当前 0.4.0 构建（由 `tools/build_gui_exe.ps1` 重建，含图标与版本资源）；发布包由 `tools/build_gui_release.ps1` 生成到 `release/WelearnHelper-GUI-0.4.0-win64/`（含图标、版本资源、SHA256 与 GPLv3 材料）；`一键启动.bat`；`main.exe` 与 `dist/main.exe` 为 2026-11-26 重建的 CLI 产物；Docker 镜像 `welearn-helper:20261126`/`:latest` |
 
 ### 命令（优先 WSL）
 
@@ -125,6 +125,8 @@ powershell -ExecutionPolicy Bypass -File tools/build_gui_release.ps1 `
 
 | 日期 | 内容 |
 |---|---|
+| 2026-12-16 | UI 审计阶段 1 P1 修复（审计 D01–D06、D14）：历史记录保存先于 `finished` 信号（D38）；`reload_history` 重应用跳过过滤（D39）；锁定配置强制密码掩码（D40）；凭据文案改为“用户名本地保存、密码不写入磁盘/日志”（D41）；监控页改为可滚动且章节表最小高度 180（D42）；单元/章节加载中阻止启动与入队（D43）；根目录 `WelearnHelper-GUI.exe` 重建为 0.4.0（54,525,905 字节，SHA256 `8934C2C2…3BCDBA`，含图标/版本资源，D44）。新增 7 项用例（275 项通过）；用户确认 release 包 exe 在干净 Windows 真实任务流程通过（未附命令输出） |
+| 2026-12-16 | 新增 UI 审计 V2 方案 `docs/ui-audit-v2-plan.md` 与需求清单；审计确认 23 项缺陷（P1 7、P2 11、P3 5）与 12 项设计欠考虑项 |
 | 2026-12-16 | 重新打包 GUI 发布包：基于 `4ce372d` 重建 `release/WelearnHelper-GUI-0.4.0-win64/WelearnHelper-GUI.exe`（54,526,190 字节，SHA256 `6845C2B1…AC8335F`），无头自检通过，签名 `NotSigned`；更新 CHANGELOG 并重打 ZIP（54,169,160 字节，SHA256 `207684BC…6B7E487B60`）；同步 `docs/limitations.md` 日期与基线（`4ce372d`） |
 | 2026-12-16 | 文档同步：B1–B4（N1–N13）登记为 `docs/defects.md` 的 D25–D37，README 交接快照回填 `4394003`/`06b138c`/`122c545` 与测试基线 268，推送 `fork/main` |
 | 2026-12-16 | 稳定性修复 B1–B4（N1–N13）：历史记录写前合并与文件/进程锁（N1）；账号变更清空目标并按账号归属响应（N2）；重登与平台异常不再被章节捕获吞掉（N3）；分阶段错误信号保留已加载课程（N4）；sidecar 暂停看门狗误报与正确率暂停状态（N5/N6）；NaN/Infinity 与整数溢出防御（N7）；预登录首参数解析（N8）；监控暂停按钮、关闭重试、日志行同步（N9–N11）；GET 幂等重试与登录 5xx 处理（N12）；请求序列回归（N13）。新增 35 项用例（268 项通过） |

@@ -16,6 +16,7 @@ from PySide6.QtWidgets import (
     QListWidget,
     QProgressBar,
     QPushButton,
+    QScrollArea,
     QStackedWidget,
     QTableWidget,
     QTableWidgetItem,
@@ -83,7 +84,13 @@ class MonitorPage(QWidget):
         self.stack = QStackedWidget()
         root.addWidget(self.stack)
         self.stack.addWidget(self._build_empty())
-        self.stack.addWidget(self._build_content())
+        self.stack.addWidget(self._build_scroll_content())
+
+    def _build_scroll_content(self) -> QScrollArea:
+        scroll = QScrollArea()
+        scroll.setWidgetResizable(True)
+        scroll.setWidget(self._build_content())
+        return scroll
 
     def _build_empty(self) -> QWidget:
         page = QWidget()
@@ -205,6 +212,7 @@ class MonitorPage(QWidget):
         header.setSectionResizeMode(3, QHeaderView.ResizeToContents)
         header.setDefaultAlignment(Qt.AlignLeft | Qt.AlignVCenter)
         self.table.verticalHeader().setDefaultSectionSize(40)
+        self.table.setMinimumHeight(180)
 
         card.add_widget(self.table)
         return card

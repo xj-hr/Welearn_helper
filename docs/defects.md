@@ -1,7 +1,7 @@
 # 缺陷追踪
 
 更新：2026-12-16
-代码基线：`122c545`（B1–B4 已提交）
+代码基线：`a07c25d`（工作区含 D38–D44 修复，待提交）
 关联文档：交接快照见 `README.md`；工作规则见 `AGENTS.md`
 
 ## 状态定义
@@ -64,6 +64,13 @@
 | D35 | P3 | 日志超过上限淘汰时仅删除 store 记录，日志页表格行残留导致行与数据错位（N11） | `ui/app/core/store.py` `log_trimmed`；`ui/app/pages/log_page.py` `_on_log_trimmed`（`06b138c`） | 已确认修复 |
 | D36 | P2 | 幂等 GET 与登录接口遇到 429/5xx 或无效 JSON 不重试；POST 状态码重试语义未区分（N12） | `core/http.py` `RETRYABLE_STATUS_CODES`、`get_json`；`core/auth.py` 5xx 检查；`core/course.py` 改用 `get_json`（`4394003`） | 已确认修复 |
 | D37 | P3 | 请求目标 URL、Referer/headers 与 meta 请求顺序缺少回归断言（N13） | `tests/test_accuracy.py` `test_request_targets_and_meta_sequence`（`4394003`） | 已确认修复 |
+| D38 | P1 | 历史记录写入晚于 `finished` 信号，任务结束后界面历史刷新滞后（审计 D01） | `ui/app/core/core_runner.py` `_on_done`；`ui/app/main_window.py` `_on_runner_finished` | 已确认修复 |
+| D39 | P1 | `reload_history` 不重新应用跳过过滤，已执行章节仍勾选并可重复提交（审计 D02） | `ui/app/pages/config_page.py` `reload_history`、`_apply_skip_filter` | 已确认修复 |
+| D40 | P1 | 配置锁定后密码显示开关未复位，密码保持明文（审计 D03） | `ui/app/pages/config_page.py` `set_editable`、`_toggle_password` | 已确认修复 |
+| D41 | P1 | 凭据文案声称仅内存保存且任务后清除，实际用户名落盘、密码仅在程序退出时释放（审计 D04） | `ui/app/main_window.py`；`ui/app/pages/config_page.py`；`ui/app/pages/settings_page.py`；`core/settings.py` | 已确认修复 |
+| D42 | P1 | 最小窗口 1040×660 下监控章节表视口仅 20px，无法显示完整一行（审计 D05） | `ui/app/pages/monitor_page.py` `_build`、`_build_scroll_content`、`table.setMinimumHeight` | 已确认修复 |
+| D43 | P1 | 单元/章节加载中仍可启动或入队，按全部章节执行或被静默忽略（审计 D06） | `ui/app/pages/config_page.py` `_request_units`、`_request_chapters`、`_collect_errors`、`_chapter_summary_text` | 已确认修复 |
+| D44 | P1 | 根目录 `WelearnHelper-GUI.exe` 停留在 2026-11-27 旧构建且缺图标/版本资源（审计 D14） | `tools/build_gui_exe.ps1`；根目录 `WelearnHelper-GUI.exe` | 已确认修复 |
 
 ## 已修复确认记录
 
@@ -655,3 +662,35 @@ OK (skipped=1)
 ```
 
 结论：D25–D37 已确认修复。
+
+### UI 审计阶段 1 P1 修复（审计 D01–D06、D14 → D38–D44）
+
+| 项 | 内容 |
+|---|---|
+| 提交 | 工作区未提交（基线 `a07c25d`） |
+| 修复概要 | 历史记录保存移到 `finished` 信号之前；`reload_history` 重新应用跳过过滤与选中态；锁定配置强制恢复密码掩码；凭据文案改为“用户名与执行记录本地保存、密码不写入磁盘/日志”；监控内容放入滚动区并给章节表设最小高度 180；单元/章节加载中阻止启动与入队并显示加载摘要；根目录 GUI 构建脚本补齐图标、版本资源、assets 与归档校验，重建 0.4.0 exe |
+| 新增用例 | 测试数 268 → 275（+7）：`test_history_saved_before_finished_signal`、`test_reload_history_reapplies_skip_filter`、`test_lock_masks_password_when_visible`、`test_units_loading_blocks_start`、`test_chapters_loading_blocks_start_and_enqueue`、`test_monitor_table_usable_at_min_window`、`test_credential_copy_does_not_overpromise` |
+| 限制 | 真实登录、心跳与正确率提交未执行；新根目录 exe 仅通过构建自检与元数据/归档校验，尚未在干净 Windows 复验；用户确认的干净 Windows 真实任务验证针对修复前的 release 包 exe |
+
+确认证据（2026-12-16，WSL Python 3.12.3 + Windows PowerShell）：
+
+```text
+$ python3 -m compileall -q ui ui_sidecar.py
+(exit 0)
+
+$ python3 -m unittest discover -s tests -t .
+Ran 275 tests in 15.100s
+OK (skipped=1)
+
+offscreen 1040x660 监控页：
+monitor 1040x660: table minH 180 viewport 720 158 scroll 2
+monitor scrollarea [(535, 191)]
+echo before lock EchoMode.Normal
+echo locked EchoMode.Password show checked False
+
+PowerShell 根目录 exe：
+root_exe size=54525905 FileVersion='0.4.0' ProductVersion='0.4.0' sha256=8934C2C2EDAA7540839A6C54F78B8278BE127083770F8196B506AD31BC3BCDBA
+release_exe size=54526190 FileVersion='0.4.0' sha256=6845C2B15C890201DB74E099D6B6286118040441BEE513EACFBD18E31AC8335F（未改动）
+```
+
+结论：D38–D44 已确认修复；D44 的新根目录 exe 干净 Windows 复验待 V2 后续阶段执行。

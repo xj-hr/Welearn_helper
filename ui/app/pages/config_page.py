@@ -130,6 +130,7 @@ class ConfigPage(QWidget):
         self._chapter_load_error = ""
         self._courses_username = ""
         self._courses_loading = False
+        self._units_loading = False
         self._chapters_loaded = False
         self._chapters_target = None
         self._pending_chapters = None
@@ -173,7 +174,7 @@ class ConfigPage(QWidget):
     def _build_account_card(self) -> Card:
         card = Card(
             "账号",
-            "凭据仅保存在本次运行的内存中，任务结束后清除，不写入磁盘。",
+            "用户名与执行记录保存在本地配置目录；密码不写入磁盘与日志，仅在程序运行期间保留在内存中。",
             index="01",
             aside="Credentials",
         )
@@ -273,7 +274,7 @@ class ConfigPage(QWidget):
     def _build_chapters_card(self) -> Card:
         card = Card(
             "章节",
-            "预览并勾选要执行的章节；未加载时按全部章节执行。",
+            "预览并勾选要执行的章节；加载完成后可启动。",
             index="04",
             aside="Chapters",
         )
@@ -605,6 +606,7 @@ class ConfigPage(QWidget):
     def _invalidate_account_target(self) -> None:
         message = "账号已变更，请重新刷新课程"
         self._courses_loading = False
+        self._units_loading = False
         self._courses_username = ""
         self._courses_from_cache = False
         self._load_error = message
@@ -871,6 +873,7 @@ class ConfigPage(QWidget):
 
         self._chapters_loaded = True
         self._chapters_target = target
+        self._pending_chapters = None
         self._apply_skip_filter()
         self._refresh_chapter_labels()
         self._restore_type_state()
@@ -972,12 +975,19 @@ class ConfigPage(QWidget):
         )
 
     def _chapter_summary_text(self) -> str:
+        if self._units_loading:
+            return "单元加载中…"
+        if self._chapters_loading():
+            return "章节加载中…"
         if not self._chapters_current():
             return "全部章节"
         total = self.chapter_list.count()
         if not total:
             return "无章节"
         return "已选 %d / %d 章" % (len(self._selected_chapter_ids()), total)
+
+    def _chapters_loading(self) -> bool:
+        return self._pending_chapters is not None and not self._chapters_loaded
 
     def _chapters_current(self) -> bool:
         return self._chapters_loaded and self._chapters_target == self._current_chapters_target()
@@ -1079,8 +1089,7 @@ class ConfigPage(QWidget):
         self.history.reload()
         if self._chapters_current():
             self._refresh_chapter_labels()
-            self._update_chapter_status()
-            self._refresh_validation()
+            self._restore_type_state()
         self._update_summary()
         self._refresh_queue()
 
@@ -1097,6 +1106,7 @@ class ConfigPage(QWidget):
     def _request_units(self) -> None:
         self._unit_load_error = ""
         self._chapter_load_error = ""
+        self._units_loading = False
         course_id = self.course_combo.currentData()
         self.unit_combo.blockSignals(True)
         self.unit_combo.clear()
@@ -1106,6 +1116,7 @@ class ConfigPage(QWidget):
             self._reset_chapters("选择课程与单元后加载章节。")
             self._update_summary()
             return
+        self._units_loading = True
         self.unit_combo.addItem("单元加载中…", 0)
         self.unit_combo.blockSignals(False)
         self._reset_chapters("等待单元列表…")
@@ -1136,6 +1147,7 @@ class ConfigPage(QWidget):
     def _on_refresh_timeout(self) -> None:
         if not self._editable:
             return
+        self._units_loading = False
         self._load_error = _friendly_error("TIMEOUT", "")
         self.course_combo.blockSignals(True)
         self.course_combo.clear()
@@ -1165,6 +1177,7 @@ class ConfigPage(QWidget):
         self._courses_from_cache = False
         self._courses_username = ""
         self._courses_loading = False
+        self._units_loading = False
         username = self.username_edit.text().strip()
         password = self.password_edit.text()
 
@@ -1239,6 +1252,7 @@ class ConfigPage(QWidget):
         self._request_units()
 
     def set_units(self, items: list) -> None:
+        self._units_loading = False
         self._unit_load_error = ""
         self._chapter_load_error = ""
         self.unit_combo.blockSignals(True)
@@ -1270,6 +1284,7 @@ class ConfigPage(QWidget):
         self._load_error = _friendly_error(code, message)
         self._unit_load_error = ""
         self._chapter_load_error = ""
+        self._units_loading = False
         self._courses_username = ""
         self._refresh_timer.stop()
         self.course_combo.blockSignals(True)
@@ -1294,6 +1309,7 @@ class ConfigPage(QWidget):
         if message == "" and code not in ERROR_CODES:
             message = code
             code = ""
+        self._units_loading = False
         self._unit_load_error = _friendly_error(code, message)
         self._chapter_load_error = ""
         self.unit_combo.blockSignals(True)
@@ -1354,8 +1370,12 @@ class ConfigPage(QWidget):
 
         if self._unit_load_error:
             errors["unit"] = self._unit_load_error
+        elif self._units_loading:
+            errors["unit"] = "单元加载中，请稍候"
         if self._chapter_load_error:
             errors["chapters"] = self._chapter_load_error
+        elif self._chapters_loading():
+            errors["chapters"] = "章节加载中，请稍候"
         elif self._chapters_loaded:
             if self.chapter_list.count() == 0:
                 errors["chapters"] = "该单元没有章节"
@@ -1456,6 +1476,10 @@ class ConfigPage(QWidget):
 
     def set_editable(self, editable: bool) -> None:
         self._editable = editable
+        if not editable:
+            if self.show_password.isChecked():
+                self.show_password.setChecked(False)
+            self.password_edit.setEchoMode(QLineEdit.Password)
         widgets = (
             self.username_edit,
             self.password_edit,

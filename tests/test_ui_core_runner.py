@@ -264,6 +264,39 @@ class CoreRunnerTest(unittest.TestCase):
         self.assertEqual(record.succeeded, 1)
         self.assertEqual(record.failed, 0)
 
+    def test_history_saved_before_finished_signal(self):
+        runner = CoreRunner(history_path=self.history_path)
+        self.runner = runner
+        events = []
+        saved = []
+
+        class Worker:
+            mode = "time"
+            config = TaskConfig(
+                username="u",
+                password="p",
+                mode=TaskMode.TIME,
+                course_id="295",
+                unit_index=1,
+            )
+
+        runner._worker = Worker()
+        runner._executed_ids = ["9001"]
+        runner._executed_succeeded = 1
+        runner._executed_failed = 0
+        runner._history.remember_result = lambda *args: (
+            saved.append(args),
+            events.append("history"),
+        )
+        runner.finished.connect(lambda code: events.append("finished"))
+
+        runner._on_done(runner._worker, 0)
+        self.app.processEvents()
+
+        self.assertEqual(events, ["history", "finished"])
+        self.assertEqual(saved[0][4], ["9001"])
+        self.assertEqual(saved[0][5], 1)
+
     def test_request_chapters(self):
         responses = self._login_responses() + [
             FakeResponse(payload={"clist": [{"cid": 295, "name": "课程", "per": 25}]}),

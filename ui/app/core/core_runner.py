@@ -560,20 +560,28 @@ class CoreRunner(QObject):
             self._worker = None
         if self._shutting_down:
             self._close_session()
-        self.finished.emit(code)
         if is_current:
             mode = getattr(worker, "mode", "")
             config = getattr(worker, "config", None)
             if mode in ("time", "accuracy") and config is not None:
-                self._history.remember_result(
-                    config.username,
-                    config.course_id,
-                    config.unit_index,
-                    mode,
-                    list(self._executed_ids),
-                    self._executed_succeeded,
-                    self._executed_failed,
-                )
+                try:
+                    self._history.remember_result(
+                        config.username,
+                        config.course_id,
+                        config.unit_index,
+                        mode,
+                        list(self._executed_ids),
+                        self._executed_succeeded,
+                        self._executed_failed,
+                    )
+                except Exception as exc:
+                    log_line(
+                        "warning",
+                        "任务",
+                        "保存执行记录失败：%s" % exc,
+                        self._username,
+                    )
+        self.finished.emit(code)
         if is_current and not self._shutting_down and self._pending_query is not None:
             mode, config = self._pending_query
             self._pending_query = None

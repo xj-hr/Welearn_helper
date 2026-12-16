@@ -6,6 +6,7 @@ from tests.qt_support import HAS_QT, ensure_app
 
 if HAS_QT:
     from PySide6.QtCore import Qt
+    from PySide6.QtWidgets import QLineEdit
 
     from app.core.contract import TaskMode
     from app.core.store import TaskStore
@@ -49,6 +50,24 @@ class ConfigPageTest(unittest.TestCase):
         self.page.set_courses(COURSES)
         self.page.set_units(UNITS)
 
+    def complete_chapters(self, items=None):
+        course_id = str(self.page.course_combo.currentData())
+        unit_index = int(self.page.unit_combo.currentData() or 0)
+        if items is None:
+            items = [
+                {
+                    "id": "9001",
+                    "name": "Unit 1 › A",
+                    "unit_index": unit_index,
+                    "unit_name": "Unit 01",
+                    "completed": False,
+                    "visible": True,
+                }
+            ]
+        self.page.set_chapters(
+            {"course_id": course_id, "unit_index": unit_index, "items": items}
+        )
+
     # ---- 摘要卡 ----
 
     def test_summary_defaults(self):
@@ -83,6 +102,8 @@ class ConfigPageTest(unittest.TestCase):
         self.assertFalse(self.page.start_button.isEnabled())
 
         self.page.set_courses(COURSES)
+        self.page.set_units(UNITS)
+        self.complete_chapters()
         self.assertTrue(self.page.start_button.isEnabled())
 
         self.page.password_edit.clear()
@@ -92,6 +113,7 @@ class ConfigPageTest(unittest.TestCase):
         self.fill_account()
         self.load_target()
         self.page.unit_combo.setCurrentIndex(2)
+        self.complete_chapters()
         self.page.time_card.radio.setChecked(True)
         self.page._on_mode_changed()
         self.page.duration_fixed_spin.setValue(10)
@@ -178,12 +200,65 @@ class ConfigPageTest(unittest.TestCase):
         self.assertIsNone(self.page.build_config(show_errors=True))
         self.assertTrue(self.page.chapter_error.isVisibleTo(self.page))
 
+    def test_units_loading_blocks_start(self):
+        self.fill_account()
+        self.page.set_courses(COURSES)
+
+        self.assertTrue(self.page._units_loading)
+        self.assertFalse(self.page.start_button.isEnabled())
+        self.assertIn("单元加载中", self.page.unit_error.text())
+        self.assertEqual(self.page.summary_chapters.text(), "单元加载中…")
+        self.assertIsNone(self.page.build_config(show_errors=True))
+
+    def test_chapters_loading_blocks_start_and_enqueue(self):
+        self.fill_account()
+        self.load_target()
+
+        self.assertTrue(self.page._chapters_loading())
+        self.assertFalse(self.page.start_button.isEnabled())
+        self.assertIn("章节加载中", self.page.chapter_error.text())
+        self.assertEqual(self.page.summary_chapters.text(), "章节加载中…")
+        self.assertIsNone(self.page.build_config(show_errors=True))
+        self.page._enqueue_current()
+        self.assertEqual(self.store.queue, [])
+
+        self.complete_chapters()
+        self.assertTrue(self.page.start_button.isEnabled())
+
+    def test_reload_history_reapplies_skip_filter(self):
+        self._prepare_two_chapters()
+        self.assertEqual(self._selected_ids(), ["9001"])
+
+        self.page.history.remember_result(
+            "20230001", "295", 1, "accuracy", ["9001"], 1, 0
+        )
+        self.page.reload_history()
+
+        item = self.page.chapter_list.item(0)
+        self.assertFalse(self.page._item_enabled(item))
+        self.assertEqual(item.checkState(), Qt.Unchecked)
+        self.assertEqual(self._selected_ids(), [])
+        self.assertIsNone(self.page.build_config(show_errors=True))
+        self.assertIn("成功 1", self.page.summary_last.text())
+
+    def test_lock_masks_password_when_visible(self):
+        self.fill_account()
+        self.page.show_password.setChecked(True)
+        self.assertEqual(self.page.password_edit.echoMode(), QLineEdit.Normal)
+
+        self.page.set_editable(False)
+
+        self.assertEqual(self.page.password_edit.echoMode(), QLineEdit.Password)
+        self.assertFalse(self.page.show_password.isChecked())
+        self.assertEqual(self.page.show_password.text(), "显示")
+
     # ---- 队列与本地配置 ----
 
     def test_enqueue_and_remove(self):
         self.fill_account()
         self.load_target()
         self.page.unit_combo.setCurrentIndex(1)
+        self.complete_chapters()
 
         self.page._enqueue_current()
 
@@ -201,6 +276,7 @@ class ConfigPageTest(unittest.TestCase):
 
         self.fill_account()
         self.load_target()
+        self.complete_chapters()
         config = self.page.build_config(show_errors=True)
         self.page.remember_config(config)
 
@@ -316,7 +392,7 @@ class ConfigPageTest(unittest.TestCase):
 
         self.page.unit_combo.setCurrentIndex(1)
         self.assertEqual(self.page.chapter_list.count(), 0)
-        self.assertEqual(self.page.summary_chapters.text(), "全部章节")
+        self.assertEqual(self.page.summary_chapters.text(), "章节加载中…")
 
         # 迟到的全部单元结果不得覆盖当前单元
         self.page.set_chapters(
@@ -336,7 +412,7 @@ class ConfigPageTest(unittest.TestCase):
             }
         )
         self.assertEqual(self.page.chapter_list.count(), 0)
-        self.assertEqual(self.page.summary_chapters.text(), "全部章节")
+        self.assertEqual(self.page.summary_chapters.text(), "章节加载中…")
 
         self.page.set_chapters(
             {
@@ -498,6 +574,7 @@ class ConfigPageTest(unittest.TestCase):
     def test_username_change_invalidates_loaded_courses(self):
         self.fill_account()
         self.load_target()
+        self.complete_chapters()
         self.assertTrue(self.page.start_button.isEnabled())
 
         self.page.username_edit.setText("20230002")

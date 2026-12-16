@@ -1,8 +1,9 @@
-﻿# 用途：在 Windows 上构建 WelearnHelper-GUI.exe（PySide6 6.12.0 + PyInstaller）
-# 依赖安装在系统临时目录的 venv 中，不修改系统 Python
+﻿# 用途：在 Windows 上构建根目录 WelearnHelper-GUI.exe（PySide6 6.12.0 + PyInstaller）
+# 依赖安装在系统临时目录的 venv 中，不修改系统 Python；产物校验图标、版本资源与运行时 DLL。
 param(
     [string]$Python = "",
-    [string]$Mirror = "https://pypi.tuna.tsinghua.edu.cn/simple"
+    [string]$Mirror = "https://pypi.tuna.tsinghua.edu.cn/simple",
+    [string]$Version = ""
 )
 
 $ErrorActionPreference = "Stop"
@@ -31,26 +32,86 @@ if (-not (Test-Path $venvPy)) {
     & $Python -m venv $venv
     if ($LASTEXITCODE -ne 0) { throw "创建 venv 失败" }
 }
-& $venvPy -m pip install --disable-pip-version-check -q -i $Mirror -r (Join-Path $root "requirements-ui.txt") pyinstaller
+& $venvPy -c "import PySide6, PyInstaller, tls_client" 2>$null
 if ($LASTEXITCODE -ne 0) {
-    Write-Output "镜像安装失败，改用默认 PyPI 重试"
-    & $venvPy -m pip install --disable-pip-version-check -r (Join-Path $root "requirements-ui.txt") pyinstaller
-    if ($LASTEXITCODE -ne 0) { throw "安装构建依赖失败" }
+    & $venvPy -m pip install --disable-pip-version-check -q -i $Mirror -r (Join-Path $root "requirements-ui.txt") "pyinstaller==6.22.3"
+    if ($LASTEXITCODE -ne 0) {
+        Write-Output "镜像安装失败，改用默认 PyPI 重试"
+        & $venvPy -m pip install --disable-pip-version-check -r (Join-Path $root "requirements-ui.txt") "pyinstaller==6.22.3"
+        if ($LASTEXITCODE -ne 0) { throw "安装构建依赖失败" }
+    }
 }
 
-$depsDir = Join-Path $venv "Lib\site-packages\tls_client\dependencies"
-$dll = Get-ChildItem $depsDir -Filter "tls-client-*64.dll" | Select-Object -First 1
-if (-not $dll) { throw "未在 $depsDir 找到 tls_client 64 位 DLL" }
+if (-not $Version) {
+    $hit = Select-String -Path (Join-Path $root "ui\app\pages\settings_page.py") `
+        -Pattern 'APP_VERSION\s*=\s*"([^"]+)"' | Select-Object -First 1
+    if (-not $hit) { throw "未能从 settings_page.py 解析 APP_VERSION" }
+    $Version = $hit.Matches[0].Groups[1].Value
+}
+Write-Output "version: $Version"
+
+$dll = Join-Path $venv "Lib\site-packages\tls_client\dependencies\tls-client-64.dll"
+if (-not (Test-Path $dll)) {
+    $depsDir = Join-Path $venv "Lib\site-packages\tls_client\dependencies"
+    $found = Get-ChildItem $depsDir -Filter "tls-client-*64.dll" -ErrorAction SilentlyContinue | Select-Object -First 1
+    if (-not $found) { throw "未在 $depsDir 找到 tls_client 64 位 DLL" }
+    $dll = $found.FullName
+}
+
+$v = $Version.Split(".")
+while ($v.Length -lt 4) { $v += "0" }
+$verInfo = Join-Path $build "version_info.txt"
+$verContent = @"
+VSVersionInfo(
+  ffi=FixedFileInfo(filevers=($($v[0]), $($v[1]), $($v[2]), $($v[3])), prodvers=($($v[0]), $($v[1]), $($v[2]), $($v[3])), mask=0x3f, flags=0x0, OS=0x40004, fileType=0x1, subtype=0x0, date=(0, 0)),
+  kids=[StringFileInfo([StringTable('080404b0', [
+      StringStruct('CompanyName', 'WelearnHelper'),
+      StringStruct('FileDescription', 'Welearn Helper GUI'),
+      StringStruct('FileVersion', '$Version'),
+      StringStruct('InternalName', 'WelearnHelper-GUI'),
+      StringStruct('OriginalFilename', 'WelearnHelper-GUI.exe'),
+      StringStruct('ProductName', 'Welearn Helper'),
+      StringStruct('ProductVersion', '$Version'),
+      StringStruct('LegalCopyright', 'GPLv3; upstream Avenshy')])]),
+    VarFileInfo([VarStruct('Translation', [2052, 1200])])]
+)
+"@
+New-Item -ItemType Directory -Force -Path $build | Out-Null
+[System.IO.File]::WriteAllText($verInfo, $verContent, (New-Object System.Text.ASCIIEncoding))
 
 $dist = Join-Path $build "dist"
 $work = Join-Path $build "build"
-& $venvPy -m PyInstaller --noconfirm --onefile --windowed --name WelearnHelper-GUI `
-    --distpath $dist --workpath $work --specpath $build --paths $root `
-    --add-data "$($dll.FullName);tls_client\dependencies" (Join-Path $root "ui\main.py")
+$icon = Join-Path $root "assets\app.ico"
+if (-not (Test-Path $icon)) { throw "缺少应用图标：$icon" }
+
+$pyiArgs = @(
+    "--noconfirm", "--clean", "--onefile", "--windowed",
+    "--name", "WelearnHelper-GUI",
+    "--distpath", $dist, "--workpath", $work, "--specpath", $build,
+    "--paths", $root,
+    "--version-file", $verInfo,
+    "--add-data", "$dll;tls_client\dependencies",
+    "--icon", $icon,
+    "--add-data", "$icon;assets",
+    (Join-Path $root "ui\main.py")
+)
+& $venvPy -m PyInstaller @pyiArgs
 if ($LASTEXITCODE -ne 0) { throw "PyInstaller 构建失败" }
 
 $exe = Join-Path $dist "WelearnHelper-GUI.exe"
+$toc = & (Join-Path $venv "Scripts\pyi-archive_viewer.exe") -l $exe
+if (-not ($toc | Select-String "tls-client-64.dll")) { throw "产物缺少 tls_client DLL" }
+if (-not ($toc | Select-String "qwindows.dll")) { throw "产物缺少 Qt 平台插件" }
+if (-not ($toc | Select-String "app.ico")) { throw "产物缺少应用图标资源" }
+if ((Get-Item $exe).Length -lt 40MB) { throw "产物体积异常，疑似漏打包" }
+
+$vi = (Get-Item $exe).VersionInfo
+if (-not $vi.FileVersion.StartsWith($Version)) {
+    throw "产物版本资源异常：$($vi.FileVersion)"
+}
+
 $fakeAppData = Join-Path $build "smoke-appdata"
+Remove-Item -Recurse -Force $fakeAppData -ErrorAction SilentlyContinue
 New-Item -ItemType Directory -Force -Path $fakeAppData | Out-Null
 $oldAppData = $env:APPDATA
 $oldQt = $env:QT_QPA_PLATFORM
@@ -88,6 +149,6 @@ for ($i = 0; $i -lt 10; $i++) {
         Start-Sleep -Seconds 1
     }
 }
-$item = Get-Item (Join-Path $root "WelearnHelper-GUI.exe")
+$item = Get-Item $target
 $hash = (Get-FileHash $item.FullName -Algorithm SHA256).Hash
 Write-Output ("WelearnHelper-GUI.exe {0} bytes {1} sha256={2}" -f $item.Length, $item.LastWriteTime.ToString("yyyy-MM-dd HH:mm:ss"), $hash)

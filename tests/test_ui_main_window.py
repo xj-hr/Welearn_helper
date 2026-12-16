@@ -9,7 +9,7 @@ from app.core.contract import ChapterRecord, Summary, TaskConfig, TaskMode, Task
 
 if HAS_QT:
     from PySide6.QtGui import QCloseEvent
-    from PySide6.QtWidgets import QMessageBox
+    from PySide6.QtWidgets import QLabel, QMessageBox
 
     from app.main_window import MainWindow
 
@@ -86,6 +86,36 @@ class MainWindowTest(unittest.TestCase):
         self.window.store.set_state(TaskState.PAUSED)
         self.assertIn("已暂停", self.window.status_badge.text())
         self.assertEqual(self.window.status_badge.property("tone"), "warning")
+
+    def test_monitor_table_usable_at_min_window(self):
+        self.window.resize(1040, 660)
+        self.window.show()
+        self.window.store.set_config(make_config(TaskMode.TIME))
+        self.window.store.set_state(TaskState.RUNNING)
+        self.window.store.set_progress(1, 5)
+        for index in range(5):
+            self.window.store.upsert_chapter(
+                ChapterRecord(
+                    name="Ch%d" % index,
+                    status="success",
+                    duration_ms=1000,
+                    detail="正确率:100% 方式1:成功 方式2:成功",
+                )
+            )
+        self.window._switch_page(1)
+        self.app.processEvents()
+        self.app.processEvents()
+
+        table = self.window.monitor_page.table
+        self.assertGreaterEqual(table.minimumHeight(), 180)
+        self.assertGreaterEqual(table.viewport().height(), 120)
+        self.assertEqual(table.rowCount(), 5)
+
+    def test_credential_copy_does_not_overpromise(self):
+        labels = " ".join(label.text() for label in self.window.findChildren(QLabel))
+        self.assertNotIn("任务结束后清除", labels)
+        self.assertNotIn("凭据仅保存在本次运行的内存中", labels)
+        self.assertIn("密码不写入磁盘与日志", labels)
 
     def test_chapter_row_rendered(self):
         self.window.store.set_state(TaskState.RUNNING)
