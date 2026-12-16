@@ -1,7 +1,7 @@
 # 缺陷追踪
 
-更新：2026-11-27
-代码基线：`b32ebf9` + 工作区 R1–R14、D24 改动（未提交）
+更新：2026-12-16
+代码基线：`122c545`（B1–B4 已提交）
 关联文档：交接快照见 `README.md`；工作规则见 `AGENTS.md`
 
 ## 状态定义
@@ -50,6 +50,20 @@
 | D21 | P1 | GUI 实测 4 项：模式卡片点击不刷新参数与摘要；章节全选无响应且摘要不更新；页头账号始终「未配置」；切换单元后摘要仍显示全部单元章节 | `ui/app/widgets/mode_card.py`；`ui/app/pages/config_page.py`；`ui/app/core/core_runner.py`；`ui/app/main_window.py`；对应 UI 测试 | 已确认修复 |
 | D22 | P1 | 账号密码正确但刷新课程失败：日志 `PLATFORM_CHANGED: 预登录跳转参数缺失`，界面停留在「课程加载失败，修改账号后重试」 | `core/auth.py` prelogin 分支；`core/platform.py` `LOGIN_CALLBACK_MARKER`；`tests/test_auth.py` | 已确认修复 |
 | D23 | P2 | 章节全部已完成时，默认「跳过已完成章节」使全部条目置灰；点击「全选」无反应，摘要保持「已选 0 / N 章」 | `ui/app/pages/config_page.py` `_set_all_chapters_checked`；`tests/test_ui_config_page.py` | 已确认修复 |
+| D24 | P1 | `tls_client 1.0.1` 的 `execute_request` 只接受 `timeout_seconds`，传入 `timeout` 导致新电脑登录与课程刷新全部失败 | `core/http.py` `_detect_timeout_keyword`；`ui_sidecar.py` `_TimeoutSession`；`tests/test_http.py` `TimeoutKeywordTest` | 已确认修复 |
+| D25 | P1 | 历史记录多实例/并发写入以旧快照覆盖其他账号或进程的记录（N1） | `core/history.py` `_locked_history`、`_file_lock`（`4394003`） | 已确认修复 |
+| D26 | P1 | 配置页用户名变更后仍保留旧账号的课程/单元/章节，迟到的课程响应与预加载错误写回当前界面（N2） | `ui/app/pages/config_page.py` `_invalidate_account_target`；`ui/app/core/core_runner.py` `courses_ready_owned`/`prep_failed_owned`；`ui/app/main_window.py`（`06b138c`） | 已确认修复 |
+| D27 | P1 | 任务中重登/认证/平台异常被章节级 `except Exception` 吞掉，记作单章失败后继续提交后续章节（N3） | `core/tasks/accuracy.py`、`core/tasks/duration.py` 章节异常分支重新抛出 `AuthError`/`PlatformChangedError`（`4394003`） | 已确认修复 |
+| D28 | P2 | 单元/章节加载失败复用 `prep_failed`，界面清空已加载课程且无法区分失败阶段（N4） | `ui/app/core/core_runner.py` `units_failed`/`chapters_failed`；`ui/app/pages/config_page.py` `set_units_error`/`set_chapters_error`；`ui/app/main_window.py`（`06b138c`） | 已确认修复 |
+| D29 | P2 | sidecar 看门狗在暂停期间仍按最后事件时间判定超时，暂停超过 30 秒被误报网络错误并请求停止（N5） | `ui_sidecar.py` `_watchdog_once`（`122c545`） | 已确认修复 |
+| D30 | P2 | sidecar 正确率回退暂停在请求边界无状态与日志；暂停中停止需等轮询退出而非立即抛 `_TaskStopped`（N6） | `ui_sidecar.py` `_StoppableSession._check`（`122c545`） | 已确认修复 |
+| D31 | P2 | settings/cache/history 接受 `NaN`/`Infinity` 非标准 JSON，整数溢出抛 `OverflowError`，损坏数据可致异常（N7） | `core/settings.py` `_reject_json_constant`；`core/cache.py`、`core/history.py`、`ui/app/pages/config_page.py` 数值转换（`4394003`） | 已确认修复 |
+| D32 | P3 | 预登录 `Location` 查询串首参数带路径与 `?` 前缀，未剥离查询串导致 `code_challenge`/`state` 解析失败（N8） | `core/auth.py` prelogin 查询串解析（`4394003`） | 已确认修复 |
+| D33 | P2 | 监控页暂停按钮仅时长任务显示，正确率任务运行时无法暂停（N9） | `ui/app/pages/monitor_page.py` `_apply_buttons`（`06b138c`） | 已确认修复 |
+| D34 | P2 | 关闭等待超时选择继续等待后关闭状态与计时器未复位，再次关闭无法重新等待或触发超时确认（N10） | `ui/app/main_window.py` `closeEvent`、`_on_close_timeout`（`06b138c`） | 已确认修复 |
+| D35 | P3 | 日志超过上限淘汰时仅删除 store 记录，日志页表格行残留导致行与数据错位（N11） | `ui/app/core/store.py` `log_trimmed`；`ui/app/pages/log_page.py` `_on_log_trimmed`（`06b138c`） | 已确认修复 |
+| D36 | P2 | 幂等 GET 与登录接口遇到 429/5xx 或无效 JSON 不重试；POST 状态码重试语义未区分（N12） | `core/http.py` `RETRYABLE_STATUS_CODES`、`get_json`；`core/auth.py` 5xx 检查；`core/course.py` 改用 `get_json`（`4394003`） | 已确认修复 |
+| D37 | P3 | 请求目标 URL、Referer/headers 与 meta 请求顺序缺少回归断言（N13） | `tests/test_accuracy.py` `test_request_targets_and_meta_sequence`（`4394003`） | 已确认修复 |
 
 ## 已修复确认记录
 
@@ -622,3 +636,22 @@ OK (skipped=1)
 ```
 
 结论：D24 已确认修复，待故障机用真实账号复验。
+
+### B1–B4 批次修复（N1–N13 → D25–D37）
+
+| 项 | 内容 |
+|---|---|
+| 提交 | `4394003`（B1–B2：D25、D27、D31、D32、D36、D37）；`06b138c`（B3：D26、D28、D33、D34、D35）；`122c545`（B4：D29、D30） |
+| 修复概要 | 历史写入前重载并合并、进程内与跨进程文件锁；账号变更清空目标并按账号归属响应；重登与平台异常不再降级为章节失败；单元/章节错误分阶段上报并保留已加载课程；sidecar 暂停期间跳过看门狗超时并刷新时间；正确率回退暂停在请求边界发状态与日志；拒绝 NaN/Infinity 并处理整数溢出；预登录查询串剥离路径；监控暂停按钮按任务状态显示；关闭超时拒绝后可重新计时；日志淘汰同步删表格行；幂等 GET 与登录 5xx/429 及 JSON 解析受控重试，POST 不重试状态码；补请求目标序列断言 |
+| 新增用例 | 测试数 233 → 268（+35）：`test_stale_instance_merges_before_write`、`test_concurrent_stores_keep_all_accounts`、`test_prelogin_first_param_challenge_and_state`、`test_get_retries_transient_status_then_succeeds`、`test_post_does_not_retry_http_status`、`test_invalid_json_retries_then_succeeds`、`test_username_change_invalidates_loaded_courses`、`test_units_failure_emits_units_signal`、`test_monitor_pause_visible_for_both_modes`、`test_close_retry_after_declined_timeout`、`test_log_limit_keeps_table_in_sync`、`WatchdogTest` 3 项、`test_pause_emits_state_and_resume_continues`、`test_stop_while_paused_raises_without_request` 等 |
+| 限制 | 尚未用真实账号与真实 GUI 逐项复验；跨进程锁的 Windows `msvcrt` 分支未在 Windows 实跑（未验证） |
+
+确认证据（2026-12-16，WSL Python 3.12.3）：
+
+```text
+$ python3 -m unittest discover -s tests -t .
+Ran 268 tests in 13.042s
+OK (skipped=1)
+```
+
+结论：D25–D37 已确认修复。
