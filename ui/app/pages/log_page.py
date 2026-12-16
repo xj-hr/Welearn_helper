@@ -15,7 +15,6 @@ from PySide6.QtWidgets import (
     QHBoxLayout,
     QLabel,
     QLineEdit,
-    QMessageBox,
     QPushButton,
     QStackedWidget,
     QTableWidget,
@@ -27,6 +26,7 @@ from PySide6.QtWidgets import (
 from ..core.contract import LogRecord
 from ..core.store import TaskStore
 from ..theme import COLORS, mono_font
+from ..widgets.dialogs import confirm, info, warning
 
 LEVEL_OPTIONS = (
     ("全部级别", ""),
@@ -224,7 +224,7 @@ class LogPage(QWidget):
     def _clear_logs(self) -> None:
         visible = [record for record in self.store.logs if self._matches(record)]
         if not visible:
-            QMessageBox.information(self, "清空日志", "当前视图没有可清空的日志。")
+            info(self, "清空日志", "当前视图没有可清空的日志。")
             return
         hidden = len(self.store.logs) - len(visible)
         if hidden:
@@ -234,20 +234,13 @@ class LogPage(QWidget):
             )
         else:
             message = "将清空全部 %d 条日志记录，此操作不可撤销。" % len(visible)
-        answer = QMessageBox.question(
-            self,
-            "清空日志",
-            message,
-            QMessageBox.Yes | QMessageBox.No,
-            QMessageBox.No,
-        )
-        if answer == QMessageBox.Yes:
+        if confirm(self, "清空日志", message, accept_text="清空日志"):
             self.store.remove_logs(visible)
 
     def _export_logs(self) -> None:
         records = [record for record in self.store.logs if self._matches(record)]
         if not records:
-            QMessageBox.information(self, "导出日志", "当前没有可导出的日志。")
+            info(self, "导出日志", "当前没有可导出的日志。")
             return
 
         default_name = f"welearn-log-{datetime.now().strftime('%Y%m%d-%H%M%S')}.log"
@@ -266,7 +259,7 @@ class LogPage(QWidget):
             else:
                 self._write_text(path, records)
         except OSError as exc:
-            QMessageBox.warning(self, "导出失败", f"无法写入文件：{exc}")
+            warning(self, "导出失败", f"无法写入文件：{exc}")
 
     def _write_text(self, path: str, records: list[LogRecord]) -> None:
         with open(path, "w", encoding="utf-8") as handle:

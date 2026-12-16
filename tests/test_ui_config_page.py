@@ -7,7 +7,7 @@ from tests.qt_support import HAS_QT, ensure_app, flush_deferred_deletes
 
 if HAS_QT:
     from PySide6.QtCore import Qt
-    from PySide6.QtWidgets import QLineEdit, QMessageBox
+    from PySide6.QtWidgets import QLineEdit
 
     from app.core.contract import TaskMode, TaskState
     from app.core.store import TaskStore
@@ -902,25 +902,27 @@ class ConfigPageTest(unittest.TestCase):
         self.page._enqueue_current()
         self.assertEqual(len(self.store.queue), 1)
 
-        with patch.object(QMessageBox, "question", return_value=QMessageBox.No):
+        with patch("app.pages.config_page.confirm", return_value=False):
             self.page._clear_queue_confirmed()
         self.assertEqual(len(self.store.queue), 1)
 
-        with patch.object(QMessageBox, "question", return_value=QMessageBox.Yes):
+        with patch("app.pages.config_page.confirm", return_value=True) as confirm:
             self.page._clear_queue_confirmed()
+        self.assertEqual(confirm.call_args.kwargs.get("accept_text"), "清空队列")
         self.assertEqual(self.store.queue, [])
 
     def test_reset_requires_confirmation_and_clears_password(self):
         self.fill_account()
         self.page.password_edit.setText("secret")
 
-        with patch.object(QMessageBox, "question", return_value=QMessageBox.No):
+        with patch("app.pages.config_page.confirm", return_value=False):
             self.page._on_reset_clicked()
         self.assertEqual(self.page.username_edit.text(), "20230001")
         self.assertEqual(self.page.password_edit.text(), "secret")
 
-        with patch.object(QMessageBox, "question", return_value=QMessageBox.Yes):
+        with patch("app.pages.config_page.confirm", return_value=True) as confirm:
             self.page._on_reset_clicked()
+        self.assertEqual(confirm.call_args.kwargs.get("accept_text"), "重置配置")
         self.assertEqual(self.page.username_edit.text(), "")
         self.assertEqual(self.page.password_edit.text(), "")
 

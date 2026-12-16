@@ -5,10 +5,9 @@ from unittest.mock import patch
 
 from tests.qt_support import HAS_QT, ensure_app, flush_deferred_deletes
 
-if HAS_QT:
-    from PySide6.QtWidgets import QMessageBox
+from app.core.contract import TaskConfig, TaskMode, TaskState
 
-    from app.core.contract import TaskConfig, TaskMode, TaskState
+if HAS_QT:
     from app.main_window import MainWindow
 
 # 每个状态期望：(start_vis, start_en, pause_vis, pause_en, resume_vis,
@@ -114,7 +113,7 @@ class StateMatrixTest(unittest.TestCase):
         ), patch.object(
             self.window.client, "request_stop", side_effect=lambda: calls.append("stop")
         ), patch(
-            "app.main_window.QMessageBox.question", return_value=QMessageBox.Yes
+            "app.main_window.confirm", return_value=True
         ):
             self._set_state(TaskState.PAUSED)
             self.window._pause_task()
@@ -139,17 +138,14 @@ class StateMatrixTest(unittest.TestCase):
         ), patch.object(
             self.window.client, "request_stop", side_effect=lambda: calls.append("stop")
         ):
-            with patch(
-                "app.main_window.QMessageBox.question", return_value=QMessageBox.No
-            ):
+            with patch("app.main_window.confirm", return_value=False):
                 self.window._stop_task()
             self.assertEqual(calls, [])
             self.assertIs(self.window.store.state, TaskState.RUNNING)
 
-            with patch(
-                "app.main_window.QMessageBox.question", return_value=QMessageBox.Yes
-            ):
+            with patch("app.main_window.confirm", return_value=True) as confirm:
                 self.window._stop_task()
+            self.assertEqual(confirm.call_args.kwargs.get("accept_text"), "停止任务")
             self.assertEqual(calls, ["stop"])
             self.assertIs(self.window.store.state, TaskState.STOPPING)
 
@@ -162,7 +158,7 @@ class StateMatrixTest(unittest.TestCase):
         with patch.object(
             self.window.client, "isRunning", return_value=True
         ), patch.object(self.window.client, "request_stop") as request_stop, patch(
-            "app.main_window.QMessageBox.question", return_value=QMessageBox.Yes
+            "app.main_window.confirm", return_value=True
         ) as question:
             self.window._stop_task()
         request_stop.assert_called_once()

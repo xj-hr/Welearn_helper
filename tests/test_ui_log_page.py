@@ -68,10 +68,11 @@ class LogPageTest(unittest.TestCase):
             self.page.level_combo.findData("error")
         )
         self.assertEqual(self.page.table.rowCount(), 2)
-        with patch.object(QMessageBox, "question", return_value=QMessageBox.Yes) as question:
+        with patch("app.pages.log_page.confirm", return_value=True) as confirm:
             self.page._clear_logs()
 
-        message = question.call_args[0][2]
+        self.assertEqual(confirm.call_args.kwargs.get("accept_text"), "清空日志")
+        message = confirm.call_args[0][2]
         self.assertIn("2", message)
         self.assertIn("1", message)
         self.assertEqual(len(self.store.logs), 1)

@@ -87,6 +87,7 @@
 | D58 | P3 | 时长模式仍显示方式1/方式2；说明列 ResizeToContents 挤压；跨页卡片编号重复（审计 D22） | `ui/app/pages/monitor_page.py`；`ui/app/pages/settings_page.py` 统一编号 01–13 | 已确认修复 |
 | D59 | P3 | 设置/配置页打开目录无异常处理，失败无提示或弹全局异常（审计 D23） | `ui/app/core/path_actions.py` `open_directory`；`ui/app/pages/settings_page.py`、`config_page.py` | 已确认修复 |
 | D60 | P2 | Windows UIA 将四个侧边导航按钮暴露为 `CheckBoxControl` 而非 Button/Tab 项；屏幕阅读器会播报为复选框（2026-12-17 Windows 人工验收发现） | `ui/app/main_window.py` 导航改为非 checkable + 动态 `active`/`accessibleDescription`；`ui/app/theme.py` `[active="true"]` 样式；`tests/test_ui_main_window.py` 断言；Windows UIA 复验四项均为 `ButtonControl` | 已确认修复（`a571115` 提交，最终候选 UIA 复验通过；331 项测试） |
+| D61 | P2 | 中文界面确认/提示对话框使用 Qt 标准按钮，UIA 暴露英文 `Yes`/`No`；重置/停止等确认主按钮未显示动作文案（2026-12-17 补充验收在最终候选 `a571115` 发现） | 新增 `ui/app/widgets/dialogs.py` 统一 `confirm/warning/info`，自定义中文动作按钮与默认/取消/ESC 行为；`main_window.py`、`config_page.py`、`log_page.py`、`path_actions.py` 改用；相关测试断言 `accept_text`；根 exe UIA 复验重置对话框按钮为 `重置配置`/`取消` | 修复完成（工作区待提交；根 exe UIA 复验通过；需提交后重建候选） |
 
 ## 已修复确认记录
 
@@ -840,3 +841,22 @@ smoke=OK alive=True log=True version=True frozen=True
 - 自动化：`python3 -m unittest discover -s tests -t .` → 331 项通过，1 项跳过。
 - Windows 原生 UIA（150%，AppliedDPI=144）：导航项类型均为 `ButtonControl`（原 `CheckBoxControl`），四页点击切换成功；密码 `IsPassword=True`；隔离日志 597 字节无密码；残留进程 0。
 - 最终候选包（按 `a571115c140174f95ab7d1c91553b4a0f93cdd2d` 重建）：release exe 54,538,874 字节 SHA256 `4be5e9b41800902823249c039eacda588de0fffa0567732ecd64d2f533b7abde`；zip 54,182,330 字节 SHA256 `81d3a726024542ee9bfc606b6dc1170aabe615b0ff41405a7c895ea7caa965aa`；根 exe 54,537,680 字节 SHA256 `87BE8BE644DB432539D46B93D7B1681CE299A18F75B5DCF31E2ED8129E7EDDF2`；`SOURCE.txt` 同步为 `a571115c140174f95ab7d1c91553b4a0f93cdd2d`；签名 `NotSigned`。最终候选 UIA 复验：四条导航 `ButtonControl`、四页点击成功、密码 `IsPassword=True`、隔离日志 597 字节无密码、残留 0。
+
+### D61 修复与补充验收（2026-12-17 00:44–00:51）
+
+- 补充验收发现 D61（P2）：最终候选 `a571115` 的重置确认框 UIA 按钮为英文 `Yes`/`No`；修复前 `title=Welearn Helper`，按钮 `Yes`/`No`。
+- 修复：新增 `ui/app/widgets/dialogs.py`（`confirm/warning/info`），所有确认/提示改为自定义中文动作按钮；替换 `main_window.py` 停止/强制退出、`config_page.py` 清空队列/重置配置、`log_page.py` 清空/导出提示、`path_actions.py` 目录警告。更新测试 patch 目标并断言 `accept_text`（停止任务/清空队列/重置配置/清空日志）。
+- 自动化：`python3 -m compileall -q ui ui_sidecar.py core` + `unittest` → 331 项通过，1 项跳过；Python 3.9 语法检查 `ast.parse(feature_version=(3,9))` → 0 错误。
+- 根 exe（工作区待提交 D61 修复）重建：54,539,015 字节，2026-12-17 00:47:52，SHA256 `08FBF9A734138D5522E7F19D2875A4FF0CC391975A0018EE51A4FBC213A6325D`；UIA 复验重置对话框按钮为 `重置配置`/`取消`，Esc 关闭且输入保持，诊断复制正常。
+- 补充验收结果（root/release 原生 UIA，隔离 APPDATA）：
+  - A5：最小化矩形 `[-31999,-31999,1770,1170]` → 还原 `[396,183,1770,1170]`，进程存活。
+  - C3 Tab 顺序：`用户名 → 密码 → 显示或隐藏密码 → 历史账号 → 清除密码 → 完成度与正确率 → 课程`。
+  - C7 缩放：系统 150% 窗口 1770×1170；`QT_SCALE_FACTOR=0.6666667` → 1180×780，`0.8333333` → 1474×974（Qt 缩放模拟，非改系统 DPI）。
+  - D5 诊断复制：378–416 字符，含 `0.4.0`、`运行方式: 打包`、`tls_client: 1.0.1`、签名行；`C:\Users\***` 脱敏；不含真实用户名、home 路径或虚拟密码。
+  - D8 双开：共享隔离 APPDATA 启动两个实例，2 个 MainWindow、均存活、只生成日志；未执行任务保存冲突（需真实任务）。
+  - D9 损坏数据：坏 `settings.json`/`history.json` 启动存活，两份 `.corrupt-*.bak` 均生成，日志生成（settings 默认在内存中，未写回）。
+  - E3 残留：`HKCU/HKLM\Software\WelearnHelper` 不存在，无服务，无卸载器；手动删除 exe 与 `%APPDATA%\WelearnHelper`。
+  - A2/Clean：`WindowsSandbox.exe` 不存在，无干净 VM；干净 Windows 复验未执行。
+  - C5/C8 运行中与 Narrator：真实账号环境变量 `WELEARN_REAL_USERNAME/PASSWORD` 不存在，未执行真实登录/任务/B1–B12/D1–D3/D6/E2；Narrator 语音未验收。
+- CI：推送 `2bf987d` 后 GitHub Actions run `49849257231`：`ui` job success；`test` job（Python 3.9）failure，原因是 `tests/test_ui_state_matrix.py` 在无 PySide6 时 `TaskState` 未导入（NameError）。已修复为在 `if HAS_QT` 外导入 `app.core.contract`，本地 331 项 + Python 3.9 语法检查通过；需提交推送后重跑 CI。
+- 当前结论：D61 已修复待提交；Go/No-Go 仍未通过（CI 待重跑、D61 候选待重建、真实账号/干净 Windows/三档真实 DPI/Narrator/用户测试/签名未完成）。

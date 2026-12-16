@@ -13,7 +13,6 @@ from PySide6.QtWidgets import (
     QHBoxLayout,
     QLabel,
     QMainWindow,
-    QMessageBox,
     QProgressBar,
     QPushButton,
     QStackedWidget,
@@ -32,6 +31,7 @@ from .pages.log_page import LogPage
 from .pages.monitor_page import MonitorPage
 from .pages.settings_page import APP_VERSION, SettingsPage
 from .theme import COLORS, set_letter_spacing
+from .widgets.dialogs import confirm
 from .widgets.status_badge import StatusBadge
 
 PAGE_TITLES = ("任务配置", "运行监控", "运行日志", "设置与关于")
@@ -492,14 +492,7 @@ class MainWindow(QMainWindow):
         message = "将停止当前任务；已提交的章节不会回滚，未开始的章节不会提交。确定停止？"
         if self._queue_running:
             message += "\n队列中尚未执行的任务将被清空。"
-        answer = QMessageBox.question(
-            self,
-            "停止任务",
-            message,
-            QMessageBox.Yes | QMessageBox.No,
-            QMessageBox.No,
-        )
-        if answer != QMessageBox.Yes:
+        if not confirm(self, "停止任务", message, accept_text="停止任务"):
             return
         if self._queue_running:
             self._queue_running = False
@@ -625,14 +618,13 @@ class MainWindow(QMainWindow):
         if not self._closing or not self.client.is_busy():
             return
         self.store.add_log("warning", "任务", "任务线程未能在限定时间内结束")
-        answer = QMessageBox.question(
+        if confirm(
             self,
             "强制退出",
             "任务线程仍未结束。强制退出可能丢失当前章节状态，是否立即退出？",
-            QMessageBox.Yes | QMessageBox.No,
-            QMessageBox.No,
-        )
-        if answer == QMessageBox.Yes:
+            accept_text="强制退出",
+            reject_text="继续等待",
+        ):
             self.store.add_log("warning", "任务", "用户选择强制退出")
             QApplication.processEvents()
             os._exit(1)

@@ -7,7 +7,9 @@ from typing import Optional
 
 from PySide6.QtCore import QUrl
 from PySide6.QtGui import QDesktopServices
-from PySide6.QtWidgets import QMessageBox, QWidget
+from PySide6.QtWidgets import QWidget
+
+from ..widgets.dialogs import warning
 
 
 def open_directory(path, parent: Optional[QWidget] = None) -> bool:
@@ -15,7 +17,7 @@ def open_directory(path, parent: Optional[QWidget] = None) -> bool:
     try:
         directory.mkdir(parents=True, exist_ok=True)
     except OSError as exc:
-        QMessageBox.warning(
+        warning(
             parent,
             "打开目录失败",
             "无法创建目录：\n%s\n%s" % (directory, exc),
@@ -31,5 +33,5 @@ def open_directory(path, parent: Optional[QWidget] = None) -> bool:
         message = "无法打开目录：\n%s" % directory
         if detail:
             message += "\n%s" % detail
-        QMessageBox.warning(parent, "打开目录失败", message)
+        warning(parent, "打开目录失败", message)
     return opened

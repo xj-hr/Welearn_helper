@@ -1,7 +1,7 @@
 # Windows 人工验收记录（2026-12-17，候选包）
 
 依据：`docs/windows-acceptance-checklist.md`；对应最终候选基线 `a571115c140174f95ab7d1c91553b4a0f93cdd2d`（D60 修复提交，最终候选已重建冻结）。
-本轮仅在本机 Windows 11 开发环境执行可自动化/只读的验收项；真实账号任务、干净 Windows、100%/125% DPI、Narrator/Inspect 人工操作与用户测试未执行，验收状态为 **未通过（阻塞，D60 已修复，剩余外部项未完成）**。
+本轮仅在本机 Windows 11 开发环境执行可自动化/只读的验收项；真实账号任务、干净 Windows、100%/125% DPI、Narrator/Inspect 人工操作与用户测试未执行，验收状态为 **未通过（阻塞；D60 已修复提交，D61 已在工作区修复待提交/重建候选，剩余外部项未完成）**。补充验收（C3/C7/C8/D5/D8/D9/A5/E3）见 3.1 节。
 
 ## 1. 候选包与校验
 
@@ -56,20 +56,39 @@
 | E2 运行中关闭等待/强制 | Not executed | 需要真实任务 |
 | E3 卸载/数据清理 | Not executed | — |
 
+## 3.1 补充验收（2026-12-17 00:44–00:51，原生 UIA / 隔离 APPDATA）
+
+| 项 | 结果 | 证据/观察 |
+|---|---|---|
+| A5 最小化/还原/重开 | Pass | 最小化矩形 `[-31999,-31999,1770,1170]`，还原 `[396,183,1770,1170]`，进程存活；后续多次独立启动正常 |
+| C3 Tab 顺序/焦点 | Pass（键盘遍历） | 从用户名开始 7 步：`用户名 → 密码 → 显示或隐藏密码 → 历史账号 → 清除密码 → 完成度与正确率 → 课程`；焦点样式仍由 QSS/自动化覆盖，未做视觉对比度人工评分 |
+| C7 100%/125%/150% 缩放 | Pass（Qt 缩放模拟 + 实际 150%） | 系统 AppliedDPI=144→窗口 1770×1170；`QT_SCALE_FACTOR=0.6666667`→1180×780（100%）、`0.8333333`→1474×974（125%）；三档窗口均出现 31 个关键控件且导航为 `ButtonControl`；未改系统 DPI（非三档系统实机切换） |
+| C8 确认框键盘/文案 | Pass（重置框 UIA；停止框仅单测） | D61 修复后 root exe：重置对话框按钮为 `重置配置`/`取消`，Esc 关闭且虚拟用户名保持 `20230001`；停止任务 `accept_text="停止任务"` 由单测断言，未触发真实运行中停止 |
+| D5 诊断复制脱敏 | Pass | 剪贴板 378 字符（旧 builder 416 字符）：含版本 0.4.0、运行方式 打包、tls_client 1.0.1、签名行；`C:\Users\***` 脱敏；不含实际用户名/home 路径/虚拟密码 |
+| D8 双实例启动 | Partial | 共享隔离 APPDATA 启动两实例：2 个 MainWindow、均存活、仅生成 logs；未执行任务保存/历史合并实测（由自动化并发/锁测试覆盖） |
+| D9 损坏配置/历史恢复 | Pass（启动） | 隔离 APPDATA 写入坏 settings/history 后启动存活；生成 `settings.json.corrupt-*.bak` 与 `history.json.corrupt-*.bak`，日志生成；默认配置仅内存，未写回 |
+| E3 卸载残留 | Pass（静态检查） | `HKCU/HKLM\Software\WelearnHelper` 不存在、无 WelearnHelper 服务；手动删除 exe 与 `%APPDATA%\WelearnHelper` |
+| CI（Go 门禁） | Blocked（待推送重跑） | GitHub Actions run `49849257231`（`2bf987d`）：`ui` success；`test`（Python 3.9）failure：`tests/test_ui_state_matrix.py` NameError `TaskState`。已本地修复（TaskState 移出 `if HAS_QT`），331 项通过 + Python3.9 语法 0 错误；待提交推送重跑 |
+| 干净 Windows | Blocked | `WindowsSandbox.exe` 不存在，无干净 VM；本机含开发工具/Python |
+| 真实账号任务 / B/D1–D3/D6/E2 | Blocked | `WELEARN_REAL_USERNAME/PASSWORD` 不存在、无授权测试账号；不执行真实登录/提交/停止/队列 |
+| Narrator/Inspect 人工语音 | Not executed | UIA 树已复验；Narrator 实际播报无法自动判定 |
+
 ## 4. 本轮发现
 
 | 编号 | 级别 | 现象与证据 | 影响 | 建议 |
 |---|---|---|---|---|
 | D60 | P2（已确认修复） | 修复前：Windows UIA 树中四个导航按钮为 `CheckBoxControl`。修复提交 `a571115` 后，最终候选复验：四项均为 `ButtonControl`，四页点击切换成功 | 屏幕阅读器角色语义修正为普通按钮；键盘/Ctrl+1..4 不受影响 | 回归测试 `test_nav_buttons_are_not_checkable`；最终候选 UIA 复验通过 |
+| D61 | P2（已修复，工作区待提交） | 在最终候选 `a571115` 上发现：重置确认框 UIA 按钮为英文 `Yes`/`No`，未使用动作文案；修复前 `title=Welearn Helper`，按钮 `Yes`/`No` | 中文界面仍混入英文确认按钮；不违背核心功能但不符合 6.3 本地化/动作文案规范 | 已新增 `ui/app/widgets/dialogs.py` 统一中文动作按钮并替换全部确认/提示；root exe UIA 复验 `重置配置`/`取消`；提交后重建候选并重跑 UIA |
 | 已知项（非新增） | — | 配置页页头“开始任务”在初始表单未完成时仍可点击（`enabled=True`），摘要栏开始按钮为禁用；两处主按钮并存 | 属阶段 3B UA-02 待改造项；点击页头按钮仍会校验并回到配置页首个错误 | 3B 统一主按钮与上下文动作 |
 | 环境限制 | — | 当前为开发用 Windows 11 150% 环境，非干净 Windows；无授权测试账号 | B/D 大部分项、C3/C5/C8、100%/125% DPI、干净系统、用户测试无法完成 | 按 `release-acceptance-plan.md` 在干净 Windows 10/11 x64、三档 DPI、真实授权账号与 3–5 名用户环境继续 |
 
 ## 5. 门禁判定
 
 - 候选包构建与元数据/归档/哈希：通过；SOURCE/CHANGELOG 已同步当前提交。
-- P0/P1：本轮未发现新增 P0/P1（但真实任务、干净系统、Narrator/用户测试未执行，不能判定清零）。
-- P2：D60 已修复提交（`a571115`）并完成最终候选 UIA 复验；其他旧候选包已淘汰。
-- 结论：**Go/No-Go 未通过（阻塞）**；不执行签名、打 tag 或对外发布。下一步：在干净 Windows、100%/125% DPI、Narrator/Inspect 人工项、授权测试账号与 3–5 名用户环境完成剩余验收；通过后再执行阶段 3B 与签名发布。
+- P0/P1：本轮未发现新增 P0/P1（真实任务、干净系统、Narrator/用户测试未执行，不能判定清零）。
+- P2：D60 已提交修复（`a571115`）；D61 已在工作区修复（root exe 复验），需提交并重建候选包后关闭；无其他已知开放 P2。
+- CI 门禁：run `49849257231` 的 Python 3.9 `test` job 失败（测试导入问题），本地已修复，待推送重跑；`ui` job 通过。
+- 结论：**Go/No-Go 未通过（阻塞）**；不执行签名、打 tag 或对外发布。下一步：提交 D61+CI 修复与文档并推送触发 CI；重建候选包冻结新哈希；在干净 Windows、100%/125% 实际 DPI、Narrator/Inspect 人工项、授权测试账号与 3–5 名用户环境完成剩余验收；最后处理签名。
 
 ## 6. 证据摘要
 
@@ -90,4 +109,14 @@ isolated_files=logs/20261217.log (597 bytes, contains_password=False)
 navigation_pages=设置与关于/运行日志/运行监控/任务配置
 unit_tests=331 passed, 1 skipped
 lingering_after_cleanup=0
+
+补充验收（D61 根 exe 验证，2026-12-17 00:47:52）：
+root_exe_d61=54539015 bytes sha256=08FBF9A734138D5522E7F19D2875A4FF0CC391975A0018EE51A4FBC213A6325D
+reset_dialog_buttons=重置配置 / 取消 (previously Yes / No)
+diagnostics_copy=378 chars, redacted C:\Users\***, no username/home/dummy password
+dual_instance_windows=2 alive=True shared_appdata_files=logs only
+corrupt_startup=settings+history .corrupt-*.bak created, alive=True
+tab_order=用户名→密码→显示或隐藏密码→历史账号→清除密码→完成度与正确率→课程
+scale_windows=150%:1770x1170; Qt0.6667:1180x780; Qt0.8333:1474x974
+ci_run_49849257231=ui success / test failure (TaskState NameError in Python3.9 test import; local fixed, rerun pending)
 ```

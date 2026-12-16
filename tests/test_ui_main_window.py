@@ -362,19 +362,19 @@ class MainWindowTest(unittest.TestCase):
     def test_close_timeout_can_force_exit(self):
         self.window.client.is_busy = lambda: True
         self.window._closing = True
-        with patch.object(
-            QMessageBox, "question", return_value=QMessageBox.Yes
-        ) as question, patch("app.main_window.os._exit") as force_exit:
+        with patch("app.main_window.confirm", return_value=True) as confirm, patch(
+            "app.main_window.os._exit"
+        ) as force_exit:
             self.window._on_close_timeout()
 
-        question.assert_called_once()
+        confirm.assert_called_once()
         force_exit.assert_called_once_with(1)
 
     def test_close_timeout_keeps_waiting_when_declined(self):
         self.window.client.is_busy = lambda: True
         self.window._closing = True
-        with patch.object(
-            QMessageBox, "question", return_value=QMessageBox.No
+        with patch(
+            "app.main_window.confirm", return_value=False
         ), patch("app.main_window.os._exit") as force_exit:
             self.window._on_close_timeout()
 
@@ -406,8 +406,8 @@ class MainWindowTest(unittest.TestCase):
         self.assertTrue(self.window._closing)
         self.assertTrue(self.window._close_timer.isActive())
 
-        with patch.object(
-            QMessageBox, "question", return_value=QMessageBox.No
+        with patch(
+            "app.main_window.confirm", return_value=False
         ), patch("app.main_window.os._exit"):
             self.window._on_close_timeout()
 

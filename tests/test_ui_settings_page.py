@@ -92,7 +92,7 @@ class SettingsPageTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             with patch.object(
                 path_actions.QDesktopServices, "openUrl", return_value=True
-            ) as opened, patch.object(path_actions.QMessageBox, "warning") as warning:
+            ) as opened, patch.object(path_actions, "warning") as warning:
                 self.assertTrue(path_actions.open_directory(directory))
         opened.assert_called_once()
         warning.assert_not_called()
@@ -100,7 +100,7 @@ class SettingsPageTest(unittest.TestCase):
     def test_open_directory_warns_on_mkdir_failure(self):
         with patch.object(
             path_actions.Path, "mkdir", side_effect=OSError("denied")
-        ), patch.object(path_actions.QMessageBox, "warning") as warning:
+        ), patch.object(path_actions, "warning") as warning:
             self.assertFalse(path_actions.open_directory("X:/bad"))
         warning.assert_called_once()
 
@@ -108,7 +108,7 @@ class SettingsPageTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             with patch.object(
                 path_actions.QDesktopServices, "openUrl", return_value=False
-            ), patch.object(path_actions.QMessageBox, "warning") as warning:
+            ), patch.object(path_actions, "warning") as warning:
                 self.assertFalse(path_actions.open_directory(directory))
         warning.assert_called_once()
 

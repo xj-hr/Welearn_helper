@@ -17,7 +17,6 @@ from PySide6.QtWidgets import (
     QLineEdit,
     QListWidget,
     QListWidgetItem,
-    QMessageBox,
     QPushButton,
     QRadioButton,
     QScrollArea,
@@ -37,6 +36,7 @@ from core.logging import default_log_dir, get_log_path
 from core.settings import load_settings, save_settings
 from core.history import HistoryStore
 from ..widgets.card import Card
+from ..widgets.dialogs import confirm
 from ..widgets.mode_card import ModeCard
 
 CHAPTER_ID_ROLE = Qt.UserRole
@@ -660,26 +660,22 @@ class ConfigPage(QWidget):
     def _clear_queue_confirmed(self) -> None:
         if not self.store.queue:
             return
-        answer = QMessageBox.question(
+        if confirm(
             self,
             "清空队列",
             "将移除队列中的 %d 个任务（不影响当前正在运行的任务）。确定清空？"
             % len(self.store.queue),
-            QMessageBox.Yes | QMessageBox.No,
-            QMessageBox.No,
-        )
-        if answer == QMessageBox.Yes:
+            accept_text="清空队列",
+        ):
             self.store.clear_queue()
 
     def _on_reset_clicked(self) -> None:
-        answer = QMessageBox.question(
+        if confirm(
             self,
             "重置配置",
             "将清空账号、密码、任务类型与参数并重新加载课程；本地执行记录与日志不会删除。确定重置？",
-            QMessageBox.Yes | QMessageBox.No,
-            QMessageBox.No,
-        )
-        if answer == QMessageBox.Yes:
+            accept_text="重置配置",
+        ):
             self.reset()
 
     def _retry_current_error(self) -> None:
