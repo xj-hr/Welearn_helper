@@ -616,6 +616,7 @@ Linux/WSL 需安装中文字体（微软雅黑、宋体），否则中文会显�
 - 最小对比度按 WCAG AA 校验正文与背景（`#1B1F24` on `#FFFFFF` 约 16:1；`#5B6472` on `#FFFFFF` 约 5.9:1）。
 - 全局快捷键：`Ctrl+1`–`Ctrl+4` 切换任务配置/运行监控/运行日志/设置与关于；`Ctrl+Return` 开始任务。
 - 焦点可见：`QPushButton`、`QComboBox`、`QCheckBox`、`QRadioButton`、`QListWidget`、`QTableWidget` 提供 `:focus` 样式；关键输入与列表设置 `accessibleName`。
+- 导航语义：侧边导航使用非 checkable `QPushButton`，以动态属性 `active` 驱动选中样式，`accessibleDescription` 标识“当前页面/切换页面”；Windows UIA 暴露为 `ButtonControl`（D60 修复）。
 - 字号下限：全局 QSS 最小字号 11px（2026-12-16 从 8/9/10px 提升）；Qt6 默认高 DPI 缩放生效。
 - 禁用态：复选框/单选框/列表/工具按钮提供 `:disabled` 样式与禁用指示器。
 - 未验证：Windows Inspect.exe/Narrator 真机 UIA 树检查与 100%/125%/150% DPI 人工验收。

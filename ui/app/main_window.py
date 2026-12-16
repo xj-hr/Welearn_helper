@@ -10,7 +10,6 @@ from PySide6.QtCore import Qt, QTimer
 from PySide6.QtGui import QKeySequence, QShortcut
 from PySide6.QtWidgets import (
     QApplication,
-    QButtonGroup,
     QHBoxLayout,
     QLabel,
     QMainWindow,
@@ -156,16 +155,14 @@ class MainWindow(QMainWindow):
         layout.addWidget(nav_label)
         layout.addSpacing(6)
 
-        self.nav_group = QButtonGroup(self)
-        self.nav_group.setExclusive(True)
         self.nav_buttons: list[QPushButton] = []
         for index, title in enumerate(PAGE_TITLES):
             button = QPushButton("%02d    %s" % (index + 1, title))
             button.setObjectName("NavButton")
-            button.setCheckable(True)
+            button.setProperty("active", False)
+            button.setAccessibleDescription("切换页面")
             button.setCursor(Qt.PointingHandCursor)
             button.clicked.connect(lambda _checked=False, i=index: self._switch_page(i))
-            self.nav_group.addButton(button, index)
             layout.addWidget(button)
             self.nav_buttons.append(button)
 
@@ -356,7 +353,12 @@ class MainWindow(QMainWindow):
         self.stack.setCurrentIndex(index)
         self.page_title.setText(PAGE_TITLE_HTML[index])
         self.kicker.setText(PAGE_KICKERS[index])
-        self.nav_buttons[index].setChecked(True)
+        for button_index, button in enumerate(self.nav_buttons):
+            active = button_index == index
+            button.setProperty("active", active)
+            button.setAccessibleDescription("当前页面" if active else "切换页面")
+            button.style().unpolish(button)
+            button.style().polish(button)
         self._apply_state(self.store.state)
 
     def _apply_state(self, state: TaskState) -> None:

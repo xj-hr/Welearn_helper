@@ -1,23 +1,23 @@
 # Welearn Helper 发布前验收方案（V2 阶段 3/4）
 
 更新：2026-12-17
-适用基线：`4d8fd83c34ef8e37436e47b38002be7e010a45f0`（代码同 `d719e34`，验收文档提交后重建候选包）
+适用基线：`9358e58e1b4298d64c93412168d5647c6393d544` + 工作区 D60 修复（未提交；验证候选已重建，提交后须重建最终候选）
 关联文档：[windows-acceptance-checklist.md](windows-acceptance-checklist.md) · [windows-acceptance-record-2026-12-17.md](windows-acceptance-record-2026-12-17.md) · [user-test-script.md](user-test-script.md) · [user-test-record-template.md](templates/user-test-record-template.md) · [defects.md](defects.md) · [ui-threat-model.md](ui-threat-model.md) · [ui-perf-baseline.md](ui-perf-baseline.md)
 
 ## 1. 当前基线（已确认事实）
 
 | 项 | 当前值 | 状态 |
 |---|---|---|
-| 代码基线 | `d719e34504ce79f55ae8cd0d9c4fd63fbd125707`（代码）；HEAD `4d8fd83c34ef8e37436e47b38002be7e010a45f0`（验收文档提交） | 已提交；候选包按 `4d8fd83` 重建 |
-| 自动化测试 | 330 项通过，1 项跳过（真实冒烟默认跳过，WSL Python 3.12.3） | 已执行 |
-| 根目录 exe | 54,538,559 字节，FileVersion/ProductVersion=0.4.0，SHA256 `CB0C84F46106FFC6EE6A2FA26DBEE8AF1C1E607C5336C2C5E00FE1D87D546248` | 同代码基线 0.4.0；与 release 候选字节/哈希不同（构建脚本差异），release 候选为准 |
-| release 候选 exe | `release/WelearnHelper-GUI-0.4.0-win64/WelearnHelper-GUI.exe`，54,537,906 字节，2026-12-17 00:15:59，SHA256 `1fd07913c5a8e0e98b451e274f80402814ded7dd30480cdfbb6ebec20599b40d` | 按 `4d8fd83` 重建；元数据/归档/哈希一致；`SOURCE.txt`/`CHANGELOG.md` 已同步；zip 54,181,098 字节 SHA256 `8d2bb909258c913e3ec4dc74c632f9c609efa0d7b25381ba6f9b6de5903fedda` |
+| 代码基线 | `9358e58e1b4298d64c93412168d5647c6393d544` + 工作区 D60 修复（`d719e34` 为 3A 代码） | D60 修复未提交；验证候选已重建 |
+| 自动化测试 | 331 项通过，1 项跳过（真实冒烟默认跳过，WSL Python 3.12.3） | 已执行 |
+| 根目录 exe | 54,537,680 字节，FileVersion/ProductVersion=0.4.0，SHA256 `87BE8BE644DB432539D46B93D7B1681CE299A18F75B5DCF31E2ED8129E7EDDF2` | 已验证；与 release 候选字节/哈希不同（构建脚本差异），release 候选为准 |
+| release 验证候选 exe | `release/WelearnHelper-GUI-0.4.0-win64/WelearnHelper-GUI.exe`，54,538,378 字节，2026-12-17 00:26:15，SHA256 `e20e514facfe5718f41172cec383169c2b07badcb088401f334d7adeead04040` | D60 修复后验证构建；元数据/归档/哈希一致；SOURCE 标注 `9358e58 + 未提交 D60`；zip 54,181,781 字节 SHA256 `c59a740d05a148d23da90a807bf687c2ea090a38255ca8b87c6f78667cf65fe4`；**提交后须重建最终候选并更新哈希** |
 | 签名 | 无证书，产物 `NotSigned` | 未解决；需证书或书面风险接受 |
-| 干净 Windows 复验 | 本机为 Windows 11 开发环境（非干净 VM），原生 UIA 启动/四页导航与 150% DPI 部分通过；100%/125% DPI、Windows 10 与干净系统未执行 | 未通过/阻塞 |
-| Windows 人工验收 | 2026-12-17 记录见 `windows-acceptance-record-2026-12-17.md`；新增 D60（P2，UIA 导航项角色为 CheckBoxControl）待修复/接受；B/D 真实任务需授权测试账号，未执行 | **Go/No-Go 未通过（阻塞）** |
+| 干净 Windows 复验 | 本机为 Windows 11 开发环境（非干净 VM），原生 UIA 启动/四页导航与 150% DPI 通过；100%/125% DPI、Windows 10 与干净系统未执行 | 未通过/阻塞 |
+| Windows 人工验收 | 2026-12-17 记录见 `windows-acceptance-record-2026-12-17.md`；D60（P2）已修复并完成 UIA 复验（导航四项 `ButtonControl`）；B/D 真实任务需授权测试账号，未执行 | **Go/No-Go 未通过（阻塞）** |
 | 目标用户测试 | 尚未开展 | 未执行 |
 
-> 关键前提：候选包现已按 `4d8fd83`（代码同 `d719e34`）重建并冻结；后续若修复 D60 或任何代码，必须重新重建候选包并更新 exe/zip/SHA256 与 SOURCE 提交。正式验收与用户测试只能针对同一个冻结候选 exe 执行。
+> 关键前提：当前候选为 D60 验证构建（含未提交工作区代码）；提交 D60 修复后必须重新执行构建脚本重建最终候选、同步 SOURCE/CHANGELOG/zip 与 SHA256，并在同一冻结候选上完成剩余验收与用户测试。
 
 ## 2. 角色与职责
 
@@ -73,7 +73,7 @@
 
 ## 7. 当前阻塞与下一步
 
-1. 当前候选包已按 `4d8fd83` 重建；仍需在干净 Windows 10/11 x64 与授权测试账号环境完成 B/D/C3/C5/C8、100%/125% DPI 与双实例/故障项；处理 D60（P2）或书面接受。
+1. 提交 D60 修复后重建最终候选包并更新哈希；在干净 Windows 10/11 x64 与授权测试账号环境完成 B/D/C3/C5/C8、100%/125% DPI 与双实例/故障项；处理 D60 后的剩余 P2 或书面接受。
 2. 在干净 Windows 10/11 x64 上执行 `windows-acceptance-checklist.md`。
 3. 招募 3–5 名目标学生执行 `user-test-script.md` 并归档模板。
 4. 处理验收发现的 P0/P1/P2，必要时重新冻结候选包并复验。

@@ -345,7 +345,7 @@ QPushButton#NavButton:hover {
     background-color: transparent;
 }
 
-QPushButton#NavButton:checked {
+QPushButton#NavButton[active="true"] {
     background-color: transparent;
     border-left: 3px solid @accent@;
     color: @ink@;

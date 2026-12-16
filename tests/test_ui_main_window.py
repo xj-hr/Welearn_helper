@@ -50,7 +50,19 @@ class MainWindowTest(unittest.TestCase):
         self.assertEqual(self.window.stack.currentIndex(), 2)
         self.assertEqual(self.window.kicker.text(), "RUN JOURNAL")
         self.assertIn("日志", self.window.page_title.text())
-        self.assertTrue(self.window.nav_buttons[2].isChecked())
+        self.assertTrue(self.window.nav_buttons[2].property("active"))
+        self.assertFalse(self.window.nav_buttons[2].isChecked())
+
+    def test_nav_buttons_are_not_checkable(self):
+        for index, button in enumerate(self.window.nav_buttons):
+            self.assertFalse(button.isCheckable())
+            self.assertEqual(button.accessibleDescription(), "当前页面" if index == 0 else "切换页面")
+        self.window.nav_buttons[2].click()
+        self.assertEqual(self.window._current_page, 2)
+        self.assertTrue(self.window.nav_buttons[2].property("active"))
+        self.assertFalse(self.window.nav_buttons[0].property("active"))
+        self.assertEqual(self.window.nav_buttons[2].accessibleDescription(), "当前页面")
+        self.assertEqual(self.window.nav_buttons[0].accessibleDescription(), "切换页面")
 
     def test_account_chip_masks_username(self):
         self.window.store.set_config(make_config())
