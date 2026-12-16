@@ -14,16 +14,16 @@ WeLearn 平台（上海外语教育出版社）课程辅助工具，提供 CLI �
 
 | 项 | 值 |
 |---|---|
-| 更新日期 | 2026-12-16 |
+| 更新日期 | 2026-12-17 |
 | 分支 | `main` |
-| 最新提交 | `b9e3fb7 fix: 完成 UI 审计阶段2B P3 修复与自动化补盲` |
-| 最新代码提交 | `b9e3fb7`（阶段 2B）；工作区含发布前验收方案包文档与阶段 3A 体验改造待提交 |
+| 最新提交 | `d719e34 feat: 落地阶段3A 首次引导与体验改造` |
+| 最新代码提交 | `d719e34`（阶段 3A）；工作区含候选包重建（`release/` 被忽略）与 Windows 验收记录文档待提交 |
 | 同步状态 | 已推送至 `fork/main`（`xj-hr/Welearn_helper`）；`origin/main` 因账号 `xj-hr` 无写权限（403）未同步 |
-| 工作区 | 有未提交改动：发布前验收方案包文档、阶段 3A 体验改造（UA-01/03/04/05/06/07）与根 exe 重建 |
+| 工作区 | 有未提交改动：验收记录/验收方案文档与 D60 记录；release 候选包按 `d719e34` 重建（exe SHA256 `32ec0871…F21444`，zip `fd3d76f7…516f2e20d37`，NotSigned） |
 | 测试 | 330 个通过（1 个真实冒烟默认跳过，WSL Python 3.12.3）；Python 3.9 容器与 CI 未在本次重跑，保留 195 项旧记录 |
-| 阶段 | 阶段 2 W1–W6 完成；D0–D24 与 D25–D37（B1–B4）全部确认修复；UI 审计阶段 1/2A/2B 完成；阶段 3A 体验改造（UA-01/03/04/05/06/07）完成；3B 待验收通过后执行 |
-| 当前阻塞 | 无代码签名证书，发布产物仍为 `NotSigned`；当前 release 包 exe（`6845C2B1…`）早于阶段 1/2A/2B/3A，需先重建候选包；Windows UIA/Narrator、DPI、干净 Windows 与目标用户测试未执行 |
-| 下一步 | 提交验收方案包与阶段 3A；重建 release 候选包并执行 Windows 人工验收与 3–5 名用户测试；验收通过后执行阶段 3B；获取证书后签名发布包并打 tag |
+| 阶段 | 阶段 2 W1–W6 完成；D0–D24 与 D25–D37（B1–B4）全部确认修复；UI 审计阶段 1/2A/2B 与阶段 3A（UA-01/03/04/05/06/07）完成；3B 待验收通过后执行 |
+| 当前阻塞 | 无代码签名证书，产物 `NotSigned`；Windows 验收未通过（阻塞）：仅本机 Win11 150% 原生 UIA 初始/四页导航部分通过，发现 D60（P2，导航项 UIA 角色为 CheckBoxControl）待修复/接受；干净 Windows、100%/125% DPI、Narrator/Inspect 人工项、授权账号真实任务、双实例故障注入与 3–5 名用户测试未执行 |
+| 下一步 | 提交验收记录；修复 D60 并重建候选包（或书面接受）；在干净 Windows/授权测试账号/三档 DPI 完成清单与用户测试；通过后再执行阶段 3B；获取证书后签名发布并打 tag |
 
 ## 快速开始
 
@@ -125,6 +125,7 @@ powershell -ExecutionPolicy Bypass -File tools/build_gui_release.ps1 `
 
 | 日期 | 内容 |
 |---|---|
+| 2026-12-17 | 按 `d719e34` 重建 release 候选包：exe 54,537,701 字节 SHA256 `32ec0871…F21444`，zip 54,180,694 字节 SHA256 `fd3d76f7…516f2e20d37`，`SOURCE.txt`/`CHANGELOG.md` 更新为当前提交，签名 `NotSigned`。Windows 人工验收记录 `docs/windows-acceptance-record-2026-12-17.md`：本机 Win11 26200/AppliedDPI=144（150%）原生启动、密码掩码、隔离数据无密码日志、四页 UIA 导航部分通过；新增 **D60（P2）**：导航按钮 UIA 角色为 CheckBoxControl；真实账号任务、干净 Windows、100%/125% DPI、Narrator/Inspect、双实例故障与用户测试未执行，**Go/No-Go 未通过（阻塞）** |
 | 2026-12-16 | 阶段 3A 体验改造（UA-01/03/04/05/06/07）：配置页摘要增加动态“下一步”引导与禁用原因 tooltip、校验失败自动滚动聚焦首个错误（UA-01）；停止任务、清空队列、重置配置增加确认框（UA-03）；配置页运行提示随状态变化，监控页增加状态横幅与终态成功/失败/跳过计数及下一步提示（UA-04）；配置与监控错误提供“重试/查看日志”入口（UA-05）；页头操作按页面显示（日志/设置页隐藏开始并显示“返回配置”），新增 Ctrl+1..4 切页与 Ctrl+Return 开始快捷键（UA-06）；新增“清除密码”按钮与重置确认（UA-07）；摘要栏改为可滚动避免引导文字被挤压。新增 13 项用例（330 项通过）；根目录 exe 重建为 54,538,559 字节，SHA256 `CB0C84F4…D546248`，FileVersion/ProductVersion=0.4.0，归档/启动 smoke 通过；3B 待验收后执行 |
 | 2026-12-16 | 发布前验收方案包：新增 `docs/release-acceptance-plan.md`（P0–P3 缺陷分级、Go/No-Go 门禁、证据归档）、`docs/windows-acceptance-checklist.md`（UIA/Inspect/Narrator、DPI 100%/125%/150%、干净 Windows 10/11 x64 复验步骤）、`docs/user-test-script.md` 与 `docs/templates/user-test-record-template.md`（3–5 名目标学生 T1–T8 任务脚本与匿名记录表）；明确当前 release 包 exe 早于阶段 1/2A/2B 需先重建候选包；外部人工测试未执行 |
 | 2026-12-16 | UI 审计阶段 2B P3 修复与系统补盲（审计 D19–D23 → D55–D59）：全局 QSS 字号下限提升至 11px（D55）；监控页回退色改用主题令牌（D56）；版本号单一来源 `core/version.py`，CLI 正确率支持 q 退出、薄壳提示改为返回主菜单、构建脚本读取统一版本（D57）；监控页时长模式隐藏方式字段、说明列改固定初宽+tooltip、跨页卡片统一编号 01–13（D58）；目录打开统一 `open_directory` 并处理 mkdir/openUrl 失败（D59）。新增状态矩阵、键盘焦点/无障碍名、脱敏、并发/迁移、故障注入、性能基线测试 27 项（317 项通过）；新增 `docs/ui-threat-model.md`、`docs/ui-perf-baseline.md`；CI 新增 Python 3.12 UI job；根目录 `WelearnHelper-GUI.exe` 重建为 54,530,525 字节，SHA256 `47E8AE86…1057326`，FileVersion/ProductVersion=0.4.0，归档/启动 smoke 通过 |

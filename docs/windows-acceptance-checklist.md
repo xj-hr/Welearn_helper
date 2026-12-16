@@ -1,7 +1,7 @@
 # Windows 人工验收清单（UIA / DPI / 干净环境）
 
 更新：2026-12-16
-适用对象：**包含阶段 3A（UA-01/03/04/05/06/07）或更新提交的 release 候选 exe**。当前 `release/WelearnHelper-GUI-0.4.0-win64/WelearnHelper-GUI.exe`（SHA256 `6845C2B1…AC8335F`）早于阶段 1/2A/2B/3A，不得直接用于本清单；根目录 exe（SHA256 `CB0C84F4…D546248`）可作为预检，但正式验收须使用重建后的 release 候选包。
+适用对象：**当前冻结候选包（`d719e34`，exe SHA256 `32ec0871…F21444`）**；执行记录见 `windows-acceptance-record-2026-12-17.md`。旧 `6845C2B1…` 包已淘汰；若修复 D60 或后续代码，须重建候选包并更新本清单哈希。根目录 exe（SHA256 `CB0C84F4…D546248`）只作开发预检，正式验收使用 release 候选包。
 记录方式：每项填 `Pass / Fail / Blocked`；Fail/Blocked 必须填缺陷编号/证据；涉及密码的步骤不得截图明文。
 
 ## 0. 验收前准备

@@ -86,6 +86,7 @@
 | D57 | P3 | 版本号多套来源、正确率 CLI 无 q 退出、薄壳提示“Press any key to exit”误导（审计 D21） | `core/version.py`；`main.py`、`core/cli.py`、`ui/app/pages/settings_page.py`、`welearn_*.py`、`tools/build_gui_*.ps1` | 已确认修复 |
 | D58 | P3 | 时长模式仍显示方式1/方式2；说明列 ResizeToContents 挤压；跨页卡片编号重复（审计 D22） | `ui/app/pages/monitor_page.py`；`ui/app/pages/settings_page.py` 统一编号 01–13 | 已确认修复 |
 | D59 | P3 | 设置/配置页打开目录无异常处理，失败无提示或弹全局异常（审计 D23） | `ui/app/core/path_actions.py` `open_directory`；`ui/app/pages/settings_page.py`、`config_page.py` | 已确认修复 |
+| D60 | P2 | Windows UIA 将四个侧边导航按钮暴露为 `CheckBoxControl` 而非 Button/Tab 项；屏幕阅读器会播报为复选框；切换功能仍可用（2026-12-17 Windows 人工验收发现） | 待定：导航按钮改非 checkable + 动态 `active` 样式；补 UIA/无障碍回归测试 | 待修复/或书面接受 |
 
 ## 已修复确认记录
 
@@ -825,3 +826,10 @@ smoke=OK alive=True log=True version=True frozen=True
 ```
 
 结论：阶段 3A（UA-01/03/04/05/06/07）已落地并完成自动化/offscreen/根 exe 复验；阶段 3B 等待外部验收通过后执行。
+
+### Windows 人工验收（2026-12-17 候选包）
+
+- 候选包已按 `d719e34` 重建：release exe 54,537,701 字节，SHA256 `32ec0871…F21444`（完整值见记录），zip `fd3d76f7…516f2e20d37`，签名 `NotSigned`。
+- 本机 Windows 11 26200、AppliedDPI=144（150%）原生启动与 UIA 初始页/四页导航通过（密码 `IsPassword=True`；隔离 APPDATA 下日志无输入密码）；详细逐项结果见 `docs/windows-acceptance-record-2026-12-17.md`。
+- 新增 D60（P2，开放）：导航按钮在 UIA 中为 `CheckBoxControl`；待修复或书面接受。
+- 阻塞：无授权测试账号，B/D 核心真实任务未执行；非干净 Windows、100%/125% DPI、Narrator/Inspect 人工操作、双实例/故障注入与 3–5 名用户测试未执行；Go/No-Go **未通过**。

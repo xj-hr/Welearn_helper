@@ -1,23 +1,23 @@
 # Welearn Helper 发布前验收方案（V2 阶段 3/4）
 
-更新：2026-12-16
-适用基线：`b9e3fb7` + 工作区阶段 3A 体验改造（待提交）
-关联文档：[windows-acceptance-checklist.md](windows-acceptance-checklist.md) · [user-test-script.md](user-test-script.md) · [user-test-record-template.md](templates/user-test-record-template.md) · [defects.md](defects.md) · [ui-threat-model.md](ui-threat-model.md) · [ui-perf-baseline.md](ui-perf-baseline.md)
+更新：2026-12-17
+适用基线：`d719e34504ce79f55ae8cd0d9c4fd63fbd125707`（候选包已重建）
+关联文档：[windows-acceptance-checklist.md](windows-acceptance-checklist.md) · [windows-acceptance-record-2026-12-17.md](windows-acceptance-record-2026-12-17.md) · [user-test-script.md](user-test-script.md) · [user-test-record-template.md](templates/user-test-record-template.md) · [defects.md](defects.md) · [ui-threat-model.md](ui-threat-model.md) · [ui-perf-baseline.md](ui-perf-baseline.md)
 
 ## 1. 当前基线（已确认事实）
 
 | 项 | 当前值 | 状态 |
 |---|---|---|
-| 代码基线 | `b9e3fb7` + 工作区阶段 3A（UA-01/03/04/05/06/07） | 待提交；验收前冻结 |
+| 代码基线 | `d719e34504ce79f55ae8cd0d9c4fd63fbd125707` | 已提交；候选包按此提交重建 |
 | 自动化测试 | 330 项通过，1 项跳过（真实冒烟默认跳过，WSL Python 3.12.3） | 已执行 |
-| 根目录 exe | 54,538,559 字节，FileVersion/ProductVersion=0.4.0，SHA256 `CB0C84F46106FFC6EE6A2FA26DBEE8AF1C1E607C5336C2C5E00FE1D87D546248` | 已重建；元数据/归档/offscreen 8 秒启动 smoke 通过 |
-| release 包 exe | `release/WelearnHelper-GUI-0.4.0-win64/WelearnHelper-GUI.exe`，54,526,190 字节，SHA256 `6845C2B15C890201DB74E099D6B6286118040441BEE513EACFBD18E31AC8335F` | **早于阶段 1/2A/2B/3A 修复，不得作为发布候选验收对象** |
+| 根目录 exe | 54,538,559 字节，FileVersion/ProductVersion=0.4.0，SHA256 `CB0C84F46106FFC6EE6A2FA26DBEE8AF1C1E607C5336C2C5E00FE1D87D546248` | 同提交 0.4.0；与 release 候选字节/哈希不同（构建脚本差异），release 候选为准 |
+| release 候选 exe | `release/WelearnHelper-GUI-0.4.0-win64/WelearnHelper-GUI.exe`，54,537,701 字节，SHA256 `32ec0871ee89ab43e53a1abad7c092c15949dfa51abb98e6c0ae696370f21444` | 已按 `d719e34` 重建；元数据/归档/哈希一致；`SOURCE.txt`/`CHANGELOG.md` 已同步；zip 54,180,694 字节 SHA256 `fd3d76f72ed00e4f30bda0929dc4e857a2f38628bee8d2ee5113f516f2e20d37` |
 | 签名 | 无证书，产物 `NotSigned` | 未解决；需证书或书面风险接受 |
-| 干净 Windows 复验 | 用户曾确认旧 release 包 exe 真实任务流程通过（未附命令输出）；当前新根 exe/release 候选未复验 | 未验证（当前候选） |
-| Windows UIA/Narrator/DPI | 仅 WSL offscreen 自动化与 QSS 断言 | 未执行 |
+| 干净 Windows 复验 | 本机为 Windows 11 开发环境（非干净 VM），原生 UIA 启动/四页导航与 150% DPI 部分通过；100%/125% DPI、Windows 10 与干净系统未执行 | 未通过/阻塞 |
+| Windows 人工验收 | 2026-12-17 记录见 `windows-acceptance-record-2026-12-17.md`；新增 D60（P2，UIA 导航项角色为 CheckBoxControl）待修复/接受；B/D 真实任务需授权测试账号，未执行 | **Go/No-Go 未通过（阻塞）** |
 | 目标用户测试 | 尚未开展 | 未执行 |
 
-> 关键前提：正式验收前必须先用包含阶段 3A（及后续阶段）的最终提交重建 release 候选包，并重新冻结版本号/字节数/SHA256；验收清单与用户测试只能针对同一个冻结的候选 exe 执行。
+> 关键前提：候选包现已按 `d719e34` 重建并冻结；后续若修复 D60 或任何代码，必须重新重建候选包并更新 exe/zip/SHA256 与 SOURCE 提交。正式验收与用户测试只能针对同一个冻结候选 exe 执行。
 
 ## 2. 角色与职责
 
@@ -73,7 +73,7 @@
 
 ## 7. 当前阻塞与下一步
 
-1. 用包含阶段 3A 的最终提交重建 release 候选包（当前 release 包早于阶段 1/2A/2B/3A，缺少 D38–D59 与阶段 3A 体验改造）。
+1. 当前候选包已按 `d719e34` 重建；仍需在干净 Windows 10/11 x64 与授权测试账号环境完成 B/D/C3/C5/C8、100%/125% DPI 与双实例/故障项；处理 D60（P2）或书面接受。
 2. 在干净 Windows 10/11 x64 上执行 `windows-acceptance-checklist.md`。
 3. 招募 3–5 名目标学生执行 `user-test-script.md` 并归档模板。
 4. 处理验收发现的 P0/P1/P2，必要时重新冻结候选包并复验。
