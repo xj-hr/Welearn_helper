@@ -383,6 +383,42 @@ class RunDurationTest(unittest.TestCase):
         ]
         self.assertEqual(statuses, ["skipped", "running", "success"])
 
+    def test_skips_invisible_chapters(self):
+        chapters = chapters_payload(["A", "B"])
+        chapters["info"][1]["isvisible"] = "false"
+        http = HttpClient(
+            RecordingHttp(
+                [
+                    FakeResponse(payload=units_payload(1)),
+                    FakeResponse(payload=chapters),
+                    FakeResponse(payload={"comment": "{}"}),
+                    FakeResponse(text=""),
+                    FakeResponse(text=""),
+                ]
+            )
+        )
+        summary = asyncio.run(
+            run_duration(
+                http,
+                META,
+                make_config(),
+                self.events,
+                sleep=fast_sleep,
+            )
+        )
+        self.assertEqual(summary.succeeded, 1)
+        chapter_events = [
+            event
+            for event in self.events.events
+            if isinstance(event, ChapterEvent)
+        ]
+        self.assertEqual(
+            [event.status for event in chapter_events],
+            ["skipped", "running", "success"],
+        )
+        self.assertEqual(chapter_events[0].detail, "未开放")
+        self.assertEqual(chapter_events[0].name, "B")
+
     def test_chapter_ids_filter(self):
         http = HttpClient(
             RecordingHttp(

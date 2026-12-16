@@ -363,6 +363,10 @@ QToolButton:hover {
     color: @accent@;
 }
 
+QToolButton:disabled {
+    color: @muted@;
+}
+
 QFrame#Card {
     background-color: transparent;
     border: none;
@@ -467,6 +471,20 @@ QCheckBox::indicator:checked {
     border-color: @accent@;
 }
 
+QCheckBox:disabled, QRadioButton:disabled {
+    color: @muted@;
+}
+
+QCheckBox::indicator:disabled {
+    border-color: @border@;
+    background-color: @bg_subtle@;
+}
+
+QCheckBox::indicator:checked:disabled {
+    background-color: @border_strong@;
+    border-color: @border_strong@;
+}
+
 QRadioButton::indicator {
     width: 11px;
     height: 11px;
@@ -477,6 +495,16 @@ QRadioButton::indicator {
 
 QRadioButton::indicator:checked {
     border: 3px solid @accent@;
+    background-color: @surface@;
+}
+
+QRadioButton::indicator:disabled {
+    border-color: @border@;
+    background-color: @bg_subtle@;
+}
+
+QRadioButton::indicator:checked:disabled {
+    border: 3px solid @border_strong@;
     background-color: @surface@;
 }
 
@@ -533,6 +561,37 @@ QTableWidget::item:selected {
 QListWidget {
     background-color: transparent;
     border: 1px solid @border@;
+}
+
+QListWidget:disabled {
+    color: @muted@;
+    border-color: @border@;
+}
+
+QListWidget::item:disabled {
+    color: @muted@;
+}
+
+QListWidget::indicator {
+    width: 12px;
+    height: 12px;
+    border: 1px solid @border_strong@;
+    background: transparent;
+}
+
+QListWidget::indicator:checked {
+    background-color: @accent@;
+    border-color: @accent@;
+}
+
+QListWidget::indicator:disabled {
+    border-color: @border@;
+    background-color: @bg_subtle@;
+}
+
+QListWidget::indicator:checked:disabled {
+    background-color: @border_strong@;
+    border-color: @border_strong@;
 }
 
 QScrollArea {
@@ -600,6 +659,7 @@ def build_stylesheet() -> str:
         "@base@": COLORS["bg_base"],
         "@surface@": COLORS["bg_surface"],
         "@raised@": COLORS["bg_raised"],
+        "@bg_subtle@": COLORS["bg_subtle"],
         "@border@": COLORS["border_default"],
         "@border_strong@": COLORS["border_strong"],
         "@ink@": COLORS["text_primary"],

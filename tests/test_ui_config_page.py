@@ -188,6 +188,7 @@ class ConfigPageTest(unittest.TestCase):
 
     def test_chapters_include_completed_when_skip_off(self):
         self._load_chapters()
+        self.page.time_card.radio.setChecked(True)
         self.page.skip_completed_check.setChecked(False)
 
         config = self.page.build_config(show_errors=True)
@@ -473,6 +474,7 @@ class ConfigPageTest(unittest.TestCase):
         self.assertTrue(self.page.skip_completed_check.isChecked())
         self.assertEqual(self.page.summary_chapters.text(), "已选 0 / 2 章")
 
+        self.page.time_card.radio.setChecked(True)
         self.page.chapters_all_button.click()
 
         self.assertFalse(self.page.skip_completed_check.isChecked())
@@ -680,6 +682,150 @@ class ConfigPageTest(unittest.TestCase):
         self.assertIn("离线缓存", self.page.course_combo.itemText(0))
         self.assertIn("离线缓存", self.page.course_error.text())
         self.assertFalse(self.page.start_button.isEnabled())
+
+
+    def test_empty_course_list_clears_units_and_chapters(self):
+        self.fill_account()
+        self.load_target()
+        self.complete_chapters()
+        self.assertEqual(self.page.chapter_list.count(), 1)
+
+        self.page._refresh_courses()
+        self.assertEqual(self.page.chapter_list.count(), 0)
+        self.assertIn("等待课程列表", self.page.unit_combo.currentText())
+
+        self.page.set_courses([], owner="20230001")
+
+        self.assertEqual(self.page.course_combo.currentText(), "账号下没有课程")
+        self.assertEqual(self.page.unit_combo.count(), 1)
+        self.assertEqual(self.page.unit_combo.currentText(), "全部单元")
+        self.assertEqual(self.page.chapter_list.count(), 0)
+        self.assertFalse(self.page._chapters_loaded)
+        self.assertFalse(self.page._units_loading)
+        self.assertFalse(self.page.start_button.isEnabled())
+
+    def test_stale_units_ignored_by_course_and_generation(self):
+        self.fill_account()
+        self.page.set_courses(COURSES)
+        seq = self.page._units_seq
+
+        self.page.set_units(UNITS, course_id="296", request_id=seq)
+        self.assertTrue(self.page._units_loading)
+        self.assertIn("单元加载中", self.page.unit_combo.currentText())
+
+        self.page.set_units(UNITS, course_id="295", request_id=seq - 1)
+        self.assertTrue(self.page._units_loading)
+        self.assertIn("单元加载中", self.page.unit_combo.currentText())
+
+        self.page.set_units(UNITS, course_id="295", request_id=seq)
+        self.assertFalse(self.page._units_loading)
+        self.assertEqual(self.page.unit_combo.count(), 3)
+
+    def test_timeout_discards_late_courses_response(self):
+        self.fill_account()
+        self.page._refresh_courses()
+        old_seq = self.page._courses_seq
+        self.assertTrue(self.page._courses_loading)
+
+        self.page._on_refresh_timeout()
+        self.assertFalse(self.page._courses_loading)
+        self.assertIn("超时", self.page.course_combo.currentText())
+
+        self.page.set_courses(COURSES, owner="20230001", request_id=old_seq)
+        self.assertIn("超时", self.page.course_combo.currentText())
+
+        self.page._refresh_courses()
+        new_seq = self.page._courses_seq
+        self.page.set_courses(COURSES, owner="20230001", request_id=old_seq)
+        self.assertIn("正在登录", self.page.course_combo.currentText())
+        self.page.set_courses(COURSES, owner="20230001", request_id=new_seq)
+        self.assertEqual(self.page.course_combo.count(), 2)
+
+    def test_hidden_chapters_disabled_and_not_selected(self):
+        self.fill_account()
+        self.load_target()
+        self.page.unit_combo.setCurrentIndex(1)
+        self.page.set_chapters(
+            {
+                "course_id": "295",
+                "unit_index": 1,
+                "items": [
+                    {
+                        "id": "9001",
+                        "name": "A",
+                        "unit_index": 1,
+                        "unit_name": "Unit 01",
+                        "completed": False,
+                        "visible": True,
+                    },
+                    {
+                        "id": "9002",
+                        "name": "Hidden",
+                        "unit_index": 1,
+                        "unit_name": "Unit 01",
+                        "completed": False,
+                        "visible": False,
+                    },
+                ],
+            }
+        )
+
+        hidden = self.page.chapter_list.item(1)
+        self.assertFalse(self.page._item_enabled(hidden))
+        self.assertEqual(hidden.checkState(), Qt.Unchecked)
+        self.assertEqual(self.page._selected_chapter_ids(), ["9001"])
+        self.assertIn("未开放 1 章", self.page.chapter_status.text())
+        config = self.page.build_config(show_errors=True)
+        self.assertEqual(config.chapter_ids, ["9001"])
+
+    def test_accuracy_mode_hides_skip_and_always_filters_completed(self):
+        self.fill_account()
+        self.load_target()
+        self.page.unit_combo.setCurrentIndex(1)
+        self.page.set_chapters(
+            {
+                "course_id": "295",
+                "unit_index": 1,
+                "items": [
+                    {
+                        "id": "9001",
+                        "name": "A",
+                        "unit_index": 1,
+                        "unit_name": "Unit 01",
+                        "completed": False,
+                        "visible": True,
+                    },
+                    {
+                        "id": "9002",
+                        "name": "B",
+                        "unit_index": 1,
+                        "unit_name": "Unit 01",
+                        "completed": True,
+                        "visible": True,
+                    },
+                ],
+            }
+        )
+
+        self.assertFalse(self.page.skip_completed_check.isVisibleTo(self.page))
+        completed = self.page.chapter_list.item(1)
+        self.assertFalse(self.page._item_enabled(completed))
+        self.assertEqual(completed.checkState(), Qt.Unchecked)
+        self.page.skip_completed_check.setChecked(False)
+        self.assertEqual(self.page._selected_chapter_ids(), ["9001"])
+
+        self.page.time_card.radio.setChecked(True)
+        self.assertTrue(self.page.skip_completed_check.isVisibleTo(self.page))
+        self.page.skip_completed_check.setChecked(False)
+        self.assertEqual(self.page._selected_chapter_ids(), ["9001", "9002"])
+
+    def test_refresh_clears_chapters_while_loading(self):
+        self.fill_account()
+        self.load_target()
+        self.complete_chapters()
+        self.page._refresh_courses()
+        self.assertEqual(self.page.chapter_list.count(), 0)
+        self.assertEqual(self.page.chapter_status.text(), "等待课程列表…")
 
 
 if __name__ == "__main__":

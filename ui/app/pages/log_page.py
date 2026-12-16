@@ -219,15 +219,27 @@ class LogPage(QWidget):
     # ---- 操作 ----
 
     def _clear_logs(self) -> None:
+        visible = [record for record in self.store.logs if self._matches(record)]
+        if not visible:
+            QMessageBox.information(self, "清空日志", "当前视图没有可清空的日志。")
+            return
+        hidden = len(self.store.logs) - len(visible)
+        if hidden:
+            message = (
+                "将清空当前视图中的 %d 条日志，另有 %d 条未显示日志保留；此操作不可撤销。"
+                % (len(visible), hidden)
+            )
+        else:
+            message = "将清空全部 %d 条日志记录，此操作不可撤销。" % len(visible)
         answer = QMessageBox.question(
             self,
             "清空日志",
-            "将清空当前视图中的全部日志记录，此操作不可撤销。",
+            message,
             QMessageBox.Yes | QMessageBox.No,
             QMessageBox.No,
         )
         if answer == QMessageBox.Yes:
-            self.store.clear_logs()
+            self.store.remove_logs(visible)
 
     def _export_logs(self) -> None:
         records = [record for record in self.store.logs if self._matches(record)]

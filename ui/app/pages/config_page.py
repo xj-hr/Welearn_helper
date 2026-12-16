@@ -41,6 +41,7 @@ from ..widgets.mode_card import ModeCard
 CHAPTER_ID_ROLE = Qt.UserRole
 CHAPTER_DONE_ROLE = Qt.UserRole + 1
 CHAPTER_LABEL_ROLE = Qt.UserRole + 2
+CHAPTER_VISIBLE_ROLE = Qt.UserRole + 3
 
 REFRESH_TIMEOUT_MS = 120000
 ERROR_CODES = {
@@ -104,7 +105,9 @@ class ConfigPage(QWidget):
     start_requested = Signal()
     # 凭据由配置页交给主窗口，再由 sidecar 客户端完成登录与查询
     courses_requested = Signal(str, str)
+    courses_requested_tagged = Signal(str, str, int)
     units_requested = Signal(str)
+    units_requested_tagged = Signal(str, int)
     chapters_requested = Signal(str, int)
     queue_start_requested = Signal()
     account_changed = Signal(str)
@@ -131,6 +134,8 @@ class ConfigPage(QWidget):
         self._courses_username = ""
         self._courses_loading = False
         self._units_loading = False
+        self._courses_seq = 0
+        self._units_seq = 0
         self._chapters_loaded = False
         self._chapters_target = None
         self._pending_chapters = None
@@ -337,17 +342,21 @@ class ConfigPage(QWidget):
         self.accuracy_min_spin = self._spin(0, 100, 70, " %")
         self.accuracy_max_spin = self._spin(0, 100, 100, " %")
 
-        row = QHBoxLayout()
-        row.setSpacing(8)
-        row.addWidget(self.accuracy_fixed_radio)
-        row.addWidget(self.accuracy_fixed_spin)
-        row.addSpacing(24)
-        row.addWidget(self.accuracy_random_radio)
-        row.addWidget(self.accuracy_min_spin)
-        row.addWidget(QLabel("~"))
-        row.addWidget(self.accuracy_max_spin)
-        row.addStretch()
-        layout.addLayout(row)
+        fixed_row = QHBoxLayout()
+        fixed_row.setSpacing(8)
+        fixed_row.addWidget(self.accuracy_fixed_radio)
+        fixed_row.addWidget(self.accuracy_fixed_spin)
+        fixed_row.addStretch()
+        layout.addLayout(fixed_row)
+
+        random_row = QHBoxLayout()
+        random_row.setSpacing(8)
+        random_row.addWidget(self.accuracy_random_radio)
+        random_row.addWidget(self.accuracy_min_spin)
+        random_row.addWidget(QLabel("~"))
+        random_row.addWidget(self.accuracy_max_spin)
+        random_row.addStretch()
+        layout.addLayout(random_row)
 
         hint = QLabel("正确率取值 0–100，随机模式下限不得大于上限。")
         hint.setObjectName("Muted")
@@ -371,17 +380,21 @@ class ConfigPage(QWidget):
         self.duration_min_spin = self._spin(1, 86400, 10, " 秒")
         self.duration_max_spin = self._spin(1, 86400, 30, " 秒")
 
-        row = QHBoxLayout()
-        row.setSpacing(8)
-        row.addWidget(self.duration_fixed_radio)
-        row.addWidget(self.duration_fixed_spin)
-        row.addSpacing(24)
-        row.addWidget(self.duration_random_radio)
-        row.addWidget(self.duration_min_spin)
-        row.addWidget(QLabel("~"))
-        row.addWidget(self.duration_max_spin)
-        row.addStretch()
-        layout.addLayout(row)
+        fixed_row = QHBoxLayout()
+        fixed_row.setSpacing(8)
+        fixed_row.addWidget(self.duration_fixed_radio)
+        fixed_row.addWidget(self.duration_fixed_spin)
+        fixed_row.addStretch()
+        layout.addLayout(fixed_row)
+
+        random_row = QHBoxLayout()
+        random_row.setSpacing(8)
+        random_row.addWidget(self.duration_random_radio)
+        random_row.addWidget(self.duration_min_spin)
+        random_row.addWidget(QLabel("~"))
+        random_row.addWidget(self.duration_max_spin)
+        random_row.addStretch()
+        layout.addLayout(random_row)
 
         hint = QLabel("单章节目标时长 1–86400 秒，随机模式下限不得大于上限。")
         hint.setObjectName("Muted")
@@ -607,6 +620,8 @@ class ConfigPage(QWidget):
         message = "账号已变更，请重新刷新课程"
         self._courses_loading = False
         self._units_loading = False
+        self._courses_seq += 1
+        self._units_seq += 1
         self._courses_username = ""
         self._courses_from_cache = False
         self._load_error = message
@@ -755,6 +770,7 @@ class ConfigPage(QWidget):
     def _on_mode_changed(self, *_) -> None:
         mode = self._current_mode()
         self.param_stack.setCurrentIndex(0 if mode is TaskMode.ACCURACY else 1)
+        self.skip_completed_check.setVisible(mode is TaskMode.TIME)
         if self._chapters_current():
             self._refresh_chapter_labels()
             self._restore_type_state()
@@ -856,6 +872,7 @@ class ConfigPage(QWidget):
                 chapter.setFlags(chapter.flags() | Qt.ItemIsUserCheckable)
                 chapter.setData(CHAPTER_ID_ROLE, str(item.get("id") or ""))
                 chapter.setData(CHAPTER_DONE_ROLE, bool(item.get("completed")))
+                chapter.setData(CHAPTER_VISIBLE_ROLE, bool(item.get("visible", True)))
                 label = str(item.get("name") or item.get("id") or "")
                 unit_name = str(item.get("unit_name") or "")
                 if unit_name:
@@ -896,17 +913,21 @@ class ConfigPage(QWidget):
         return bool(item.flags() & Qt.ItemIsEnabled)
 
     def _apply_skip_filter(self) -> None:
-        skip = self.skip_completed_check.isChecked()
+        mode = self._current_mode()
+        skip = True if mode is TaskMode.ACCURACY else self.skip_completed_check.isChecked()
         record = self._current_record()
         executed = set(record.executed_ids) if record else set()
         self.chapter_list.blockSignals(True)
         for index in range(self.chapter_list.count()):
             item = self.chapter_list.item(index)
             completed = bool(item.data(CHAPTER_DONE_ROLE))
+            visible = bool(item.data(CHAPTER_VISIBLE_ROLE))
             chapter_id = str(item.data(CHAPTER_ID_ROLE))
-            skipped = completed or chapter_id in executed
-            self._set_item_enabled(item, not (skip and skipped))
-            if skip and skipped:
+            skipped = completed or chapter_id in executed or not visible
+            self._set_item_enabled(item, visible and not (skip and skipped))
+            if not visible:
+                item.setCheckState(Qt.Unchecked)
+            elif skip and skipped:
                 item.setCheckState(Qt.Unchecked)
             elif completed and not skip:
                 item.setCheckState(Qt.Checked)
@@ -969,9 +990,15 @@ class ConfigPage(QWidget):
             for index in range(total)
             if bool(self.chapter_list.item(index).data(CHAPTER_DONE_ROLE))
         )
+        hidden = sum(
+            1
+            for index in range(total)
+            if not bool(self.chapter_list.item(index).data(CHAPTER_VISIBLE_ROLE))
+        )
+        suffix = "，未开放 %d 章" % hidden if hidden else ""
         self.chapter_status.setText(
-            "共 %d 章，已选 %d 章（已完成 %d 章）"
-            % (total, len(self._selected_chapter_ids()), done)
+            "共 %d 章，已选 %d 章（已完成 %d 章%s）"
+            % (total, len(self._selected_chapter_ids()), done, suffix)
         )
 
     def _chapter_summary_text(self) -> str:
@@ -1107,6 +1134,7 @@ class ConfigPage(QWidget):
         self._unit_load_error = ""
         self._chapter_load_error = ""
         self._units_loading = False
+        self._units_seq += 1
         course_id = self.course_combo.currentData()
         self.unit_combo.blockSignals(True)
         self.unit_combo.clear()
@@ -1121,7 +1149,9 @@ class ConfigPage(QWidget):
         self.unit_combo.blockSignals(False)
         self._reset_chapters("等待单元列表…")
         self._update_summary()
+        request_id = self._units_seq
         self.units_requested.emit(str(course_id))
+        self.units_requested_tagged.emit(str(course_id), request_id)
 
     def _reset_chapters(self, message: str) -> None:
         self.chapter_list.blockSignals(True)
@@ -1148,6 +1178,8 @@ class ConfigPage(QWidget):
         if not self._editable:
             return
         self._units_loading = False
+        self._courses_seq += 1
+        self._units_seq += 1
         self._load_error = _friendly_error("TIMEOUT", "")
         self.course_combo.blockSignals(True)
         self.course_combo.clear()
@@ -1178,6 +1210,8 @@ class ConfigPage(QWidget):
         self._courses_username = ""
         self._courses_loading = False
         self._units_loading = False
+        self._courses_seq += 1
+        self._units_seq += 1
         username = self.username_edit.text().strip()
         password = self.password_edit.text()
 
@@ -1199,9 +1233,12 @@ class ConfigPage(QWidget):
         self.unit_combo.clear()
         self.unit_combo.addItem("等待课程列表…", 0)
         self.unit_combo.blockSignals(False)
+        self._reset_chapters("等待课程列表…")
         self._courses_loading = True
         self._refresh_timer.start(REFRESH_TIMEOUT_MS)
+        request_id = self._courses_seq
         self.courses_requested.emit(username, password)
+        self.courses_requested_tagged.emit(username, password, request_id)
 
     # ---- sidecar 回填 ----
 
@@ -1210,7 +1247,9 @@ class ConfigPage(QWidget):
             return
         self.course_combo.setItemText(0, text)
 
-    def set_courses(self, items: list, owner=None) -> None:
+    def set_courses(self, items: list, owner=None, request_id=None) -> None:
+        if request_id is not None and request_id != self._courses_seq:
+            return
         current_username = self.username_edit.text().strip()
         if owner is not None and owner != current_username:
             return
@@ -1220,6 +1259,7 @@ class ConfigPage(QWidget):
         self._chapter_load_error = ""
         self._courses_username = ""
         self._courses_from_cache = False
+        self._units_loading = False
         self.course_combo.blockSignals(True)
         valid = [item for item in items if isinstance(item, dict)]
         try:
@@ -1227,31 +1267,43 @@ class ConfigPage(QWidget):
             if not valid:
                 self.course_combo.addItem("账号下没有课程", None)
                 self._load_error = "账号下没有课程"
-                return
-
-            for item in valid:
-                name = str(item.get("name") or "")
-                percent = _to_int(item.get("percent"), 0)
-                self.course_combo.addItem(
-                    f"{name}　完成度 {percent}%", str(item.get("id") or "")
-                )
-            if self._restore_course_id:
-                target = self._restore_course_id
-                self._restore_course_id = ""
-                index = self.course_combo.findData(target)
-                if index >= 0:
-                    self.course_combo.setCurrentIndex(index)
-            self._courses_username = effective_username
+            else:
+                for item in valid:
+                    name = str(item.get("name") or "")
+                    percent = _to_int(item.get("percent"), 0)
+                    self.course_combo.addItem(
+                        f"{name}　完成度 {percent}%", str(item.get("id") or "")
+                    )
+                if self._restore_course_id:
+                    target = self._restore_course_id
+                    self._restore_course_id = ""
+                    index = self.course_combo.findData(target)
+                    if index >= 0:
+                        self.course_combo.setCurrentIndex(index)
+                self._courses_username = effective_username
         finally:
             self.course_combo.blockSignals(False)
             self._finish_refresh()
+        if not valid:
+            self._units_seq += 1
+            self.unit_combo.blockSignals(True)
+            self.unit_combo.clear()
+            self.unit_combo.addItem("全部单元", 0)
+            self.unit_combo.blockSignals(False)
+            self._reset_chapters("等待课程信息…")
+            self._update_summary()
+            return
         self._courses_from_cache = False
-        if valid and effective_username:
+        if effective_username:
             self.cache.save(effective_username, valid)
         self.store.add_log("info", "课程", f"已加载 {len(valid)} 门课程")
         self._request_units()
 
-    def set_units(self, items: list) -> None:
+    def set_units(self, items: list, course_id=None, request_id=None) -> None:
+        if request_id is not None and request_id != self._units_seq:
+            return
+        if course_id is not None and str(course_id) != str(self.course_combo.currentData()):
+            return
         self._units_loading = False
         self._unit_load_error = ""
         self._chapter_load_error = ""
@@ -1277,7 +1329,9 @@ class ConfigPage(QWidget):
             self._update_summary()
         self._request_chapters()
 
-    def set_prep_error(self, code: str, message: str = "") -> None:
+    def set_prep_error(self, code: str, message: str = "", request_id=None) -> None:
+        if request_id is not None and request_id != self._courses_seq:
+            return
         if message == "" and code not in ERROR_CODES:
             message = code
             code = ""
@@ -1305,7 +1359,13 @@ class ConfigPage(QWidget):
         self._finish_refresh()
         self.store.add_log("error", "课程", message or self._load_error)
 
-    def set_units_error(self, code: str, message: str = "") -> None:
+    def set_units_error(
+        self, code: str, message: str = "", course_id=None, request_id=None
+    ) -> None:
+        if request_id is not None and request_id != self._units_seq:
+            return
+        if course_id is not None and str(course_id) != str(self.course_combo.currentData()):
+            return
         if message == "" and code not in ERROR_CODES:
             message = code
             code = ""

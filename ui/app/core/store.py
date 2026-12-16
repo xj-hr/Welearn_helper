@@ -60,9 +60,25 @@ class TaskStore(QObject):
         self.logs.clear()
         self.logs_cleared.emit()
 
+    def remove_logs(self, records: list) -> None:
+        """按对象身份移除日志，保留未命中的其他记录。"""
+        keys = {id(record) for record in records}
+        if not keys:
+            return
+        kept = [record for record in self.logs if id(record) not in keys]
+        if len(kept) == len(self.logs):
+            return
+        self.logs = kept
+        self.logs_cleared.emit()
+
+    @staticmethod
+    def _chapter_key(record: ChapterRecord) -> str:
+        return record.chapter_id or record.name
+
     def upsert_chapter(self, record: ChapterRecord) -> None:
+        key = self._chapter_key(record)
         for index, existing in enumerate(self.chapters):
-            if existing.name == record.name:
+            if self._chapter_key(existing) == key:
                 self.chapters[index] = record
                 break
         else:

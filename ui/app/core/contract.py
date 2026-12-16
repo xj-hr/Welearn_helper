@@ -138,6 +138,7 @@ class ChapterRecord:
     status: str = "pending"
     duration_ms: Optional[int] = None
     detail: str = ""
+    chapter_id: str = ""
 
 
 @dataclass

@@ -291,15 +291,15 @@ class MainWindow(QMainWindow):
         self.store.config_changed.connect(self._on_config_changed)
         self.store.progress_changed.connect(self._on_progress_changed)
 
-        self.config_page.courses_requested.connect(self.client.prepare)
-        self.config_page.units_requested.connect(self.client.request_units)
+        self.config_page.courses_requested_tagged.connect(self.client.prepare)
+        self.config_page.units_requested_tagged.connect(self.client.request_units)
         self.config_page.chapters_requested.connect(self.client.request_chapters)
-        self.client.courses_ready_owned.connect(self._on_courses_owned)
-        self.client.units_ready.connect(self.config_page.set_units)
+        self.client.courses_ready_tagged.connect(self._on_courses_ready_tagged)
+        self.client.units_ready_tagged.connect(self._on_units_ready_tagged)
         self.client.chapters_ready.connect(self.config_page.set_chapters)
         self.client.prep_stage.connect(self.config_page.set_prep_stage)
-        self.client.prep_failed_owned.connect(self._on_prep_failed_owned)
-        self.client.units_failed.connect(self._on_units_failed)
+        self.client.prep_failed_tagged.connect(self._on_prep_failed_tagged)
+        self.client.units_failed_tagged.connect(self._on_units_failed_tagged)
         self.client.chapters_failed.connect(self._on_chapters_failed)
         self.client.error_raised.connect(
             lambda code, message: self.store.add_log("error", "适配层", f"{code}: {message}")
@@ -467,8 +467,17 @@ class MainWindow(QMainWindow):
     def _on_courses_owned(self, username: str, items: list) -> None:
         self.config_page.set_courses(items, owner=username)
 
-    def _on_prep_failed(self, code: str, message: str) -> None:
-        self.config_page.set_prep_error(code, message)
+    def _on_courses_ready_tagged(
+        self, request_id: int, username: str, items: list
+    ) -> None:
+        self.config_page.set_courses(
+            items, owner=username, request_id=request_id
+        )
+
+    def _on_prep_failed(
+        self, code: str, message: str, request_id=None
+    ) -> None:
+        self.config_page.set_prep_error(code, message, request_id=request_id)
         self.store.add_log("error", "课程", f"{code}: {message}")
 
     def _on_prep_failed_owned(self, username: str, code: str, message: str) -> None:
@@ -476,8 +485,28 @@ class MainWindow(QMainWindow):
             return
         self._on_prep_failed(code, message)
 
+    def _on_prep_failed_tagged(
+        self, request_id: int, code: str, message: str
+    ) -> None:
+        self._on_prep_failed(code, message, request_id=request_id)
+
+    def _on_units_ready_tagged(
+        self, request_id: int, course_id: str, items: list
+    ) -> None:
+        self.config_page.set_units(
+            items, course_id=course_id, request_id=request_id
+        )
+
     def _on_units_failed(self, code: str, message: str) -> None:
         self.config_page.set_units_error(code, message)
+        self.store.add_log("error", "单元", f"{code}: {message}")
+
+    def _on_units_failed_tagged(
+        self, request_id: int, course_id: str, code: str, message: str
+    ) -> None:
+        self.config_page.set_units_error(
+            code, message, course_id=course_id, request_id=request_id
+        )
         self.store.add_log("error", "单元", f"{code}: {message}")
 
     def _on_chapters_failed(self, code: str, message: str) -> None:

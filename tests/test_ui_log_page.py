@@ -4,6 +4,8 @@ from unittest.mock import patch
 from tests.qt_support import HAS_QT, ensure_app
 
 if HAS_QT:
+    from PySide6.QtWidgets import QMessageBox
+
     from app.core.store import TaskStore
     from app.pages.log_page import LogPage
     from app.theme import COLORS
@@ -56,6 +58,24 @@ class LogPageTest(unittest.TestCase):
         self.store.add_log("info", "任务", "准备启动")
         self.page.search_edit.setText("课程")
         self.assertEqual(self.page.table.rowCount(), 1)
+
+    def test_clear_filtered_logs_preserves_hidden(self):
+        self.store.add_log("info", "任务", "保留消息")
+        self.store.add_log("error", "任务", "错误一")
+        self.store.add_log("error", "任务", "错误二")
+        self.page.level_combo.setCurrentIndex(
+            self.page.level_combo.findData("error")
+        )
+        self.assertEqual(self.page.table.rowCount(), 2)
+        with patch.object(QMessageBox, "question", return_value=QMessageBox.Yes) as question:
+            self.page._clear_logs()
+
+        message = question.call_args[0][2]
+        self.assertIn("2", message)
+        self.assertIn("1", message)
+        self.assertEqual(len(self.store.logs), 1)
+        self.assertEqual(self.store.logs[0].level, "info")
+        self.assertEqual(self.page.table.rowCount(), 0)
 
     def test_log_limit_keeps_table_in_sync(self):
         with patch.object(TaskStore, "MAX_LOGS", 5):

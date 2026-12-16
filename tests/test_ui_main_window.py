@@ -9,7 +9,7 @@ from app.core.contract import ChapterRecord, Summary, TaskConfig, TaskMode, Task
 
 if HAS_QT:
     from PySide6.QtGui import QCloseEvent
-    from PySide6.QtWidgets import QLabel, QMessageBox
+    from PySide6.QtWidgets import QLabel, QMessageBox, QScrollArea
 
     from app.main_window import MainWindow
 
@@ -110,6 +110,38 @@ class MainWindowTest(unittest.TestCase):
         self.assertGreaterEqual(table.minimumHeight(), 180)
         self.assertGreaterEqual(table.viewport().height(), 120)
         self.assertEqual(table.rowCount(), 5)
+
+    def test_config_page_no_horizontal_scroll_at_min_window(self):
+        self.window.resize(1040, 660)
+        self.window.show()
+        self.app.processEvents()
+        self.app.processEvents()
+
+        scroll = self.window.config_page.findChild(QScrollArea)
+        self.assertEqual(scroll.horizontalScrollBar().maximum(), 0)
+        button = self.window.config_page.log_button
+        pos = button.mapTo(scroll.viewport(), button.rect().topLeft())
+        self.assertLessEqual(pos.x() + button.width(), scroll.viewport().width())
+
+    def test_same_name_chapters_with_different_ids_stay_separate(self):
+        self.window.store.set_state(TaskState.RUNNING)
+        self.window.store.upsert_chapter(
+            ChapterRecord(name="Listening", status="running", chapter_id="1")
+        )
+        self.window.store.upsert_chapter(
+            ChapterRecord(
+                name="Listening",
+                status="success",
+                duration_ms=1000,
+                chapter_id="2",
+            )
+        )
+
+        self.assertEqual(len(self.window.store.chapters), 2)
+        table = self.window.monitor_page.table
+        self.assertEqual(table.rowCount(), 2)
+        self.assertEqual(table.item(0, 1).text(), "运行中")
+        self.assertEqual(table.item(1, 1).text(), "成功")
 
     def test_credential_copy_does_not_overpromise(self):
         labels = " ".join(label.text() for label in self.window.findChildren(QLabel))

@@ -1,7 +1,7 @@
 # 缺陷追踪
 
 更新：2026-12-16
-代码基线：`a07c25d`（工作区含 D38–D44 修复，待提交）
+代码基线：`4bf622a`（阶段 1 P1 已提交；阶段 2A D45–D54 修复在工作区待提交）
 关联文档：交接快照见 `README.md`；工作规则见 `AGENTS.md`
 
 ## 状态定义
@@ -71,6 +71,16 @@
 | D42 | P1 | 最小窗口 1040×660 下监控章节表视口仅 20px，无法显示完整一行（审计 D05） | `ui/app/pages/monitor_page.py` `_build`、`_build_scroll_content`、`table.setMinimumHeight` | 已确认修复 |
 | D43 | P1 | 单元/章节加载中仍可启动或入队，按全部章节执行或被静默忽略（审计 D06） | `ui/app/pages/config_page.py` `_request_units`、`_request_chapters`、`_collect_errors`、`_chapter_summary_text` | 已确认修复 |
 | D44 | P1 | 根目录 `WelearnHelper-GUI.exe` 停留在 2026-11-27 旧构建且缺图标/版本资源（审计 D14） | `tools/build_gui_exe.ps1`；根目录 `WelearnHelper-GUI.exe` | 已确认修复 |
+| D45 | P2 | 1040 宽度下配置页出现横向滚动，“日志”按钮被裁切（审计 D07） | `ui/app/pages/config_page.py` 参数面板双行布局、`_build_target_card` | 已确认修复 |
+| D46 | P2 | 空课程列表残留“等待课程列表…”与旧章节清单（审计 D08） | `ui/app/pages/config_page.py` `set_courses`、`_refresh_courses` | 已确认修复 |
+| D47 | P2 | 预加载旧课程单元响应覆盖当前课程；超时后旧课程响应仍被接受（审计 D09） | `ui/app/pages/config_page.py` `_courses_seq`/`_units_seq`；`ui/app/core/core_runner.py` tagged 信号；`ui/app/main_window.py` 接线 | 已确认修复 |
+| D48 | P2 | “未开放”章节默认勾选并可启动，时长任务会执行未开放章节（审计 D10） | `ui/app/pages/config_page.py` `CHAPTER_VISIBLE_ROLE`、`_apply_skip_filter`；`core/tasks/duration.py` `_select_chapters` | 已确认修复 |
+| D49 | P2 | 正确率模式“跳过已完成”语义不实，已完成章节显示成功且表格与汇总计数不一致（审计 D11） | `ui/app/core/core_runner.py` `_event_sink`；`ui/app/pages/config_page.py` `_on_mode_changed`、`_apply_skip_filter` | 已确认修复 |
+| D50 | P2 | 日志筛选状态下“清空”误删全部日志，确认文案为“当前视图”（审计 D12） | `ui/app/pages/log_page.py` `_clear_logs`；`ui/app/core/store.py` `remove_logs` | 已确认修复 |
+| D51 | P2 | 章节表以名称作键，同名章节互相覆盖（审计 D13） | `ui/app/core/contract.py` `ChapterRecord.chapter_id`；`ui/app/core/store.py`；`ui/app/pages/monitor_page.py`；`docs/ui-architecture.md` 第 7 节 | 已确认修复 |
+| D52 | P2 | `一键启动.bat` 直接依赖 PATH 中未装依赖的 Windows Python，双击即报错（审计 D15） | `一键启动.bat` 解释器探测与中文指引 | 已确认修复 |
+| D53 | P2 | 设置页维护仓库链接指向旧仓库、文案过时，关于页长 URL 被裁切（审计 D16、D17） | `ui/app/pages/settings_page.py`；`main.py` banner | 已确认修复 |
+| D54 | P2 | QSS 缺少复选框/单选框/列表/工具按钮禁用态，锁定后外观不可辨（审计 D18） | `ui/app/theme.py` `:disabled` 规则与列表指示器样式 | 已确认修复 |
 
 ## 已修复确认记录
 
@@ -694,3 +704,45 @@ release_exe size=54526190 FileVersion='0.4.0' sha256=6845C2B15C890201DB74E099D6B
 ```
 
 结论：D38–D44 已确认修复；D44 的新根目录 exe 干净 Windows 复验待 V2 后续阶段执行。
+
+### UI 审计阶段 2A P2 修复（审计 D07–D13、D15–D18 → D45–D54）
+
+| 项 | 内容 |
+|---|---|
+| 提交 | 工作区未提交（基线 `4bf622a`） |
+| 修复概要 | 参数面板改双行布局消除 1040 宽度横向滚动；空课程列表清空单元/章节；课程/单元预加载加入 generation 标签与课程归属校验，超时后丢弃旧响应；未开放章节禁用且不选中，时长任务跳过未开放章节；正确率已完成章节映射为 skipped/已完成、隐藏跳过开关；日志清空仅删当前筛选结果；章节行按 `chapter_id` 键控；`一键启动.bat` 增加解释器探测与中文提示；设置页链接/文案修正、长 URL 改短名称+tooltip+换行；补齐禁用态 QSS 与列表指示器样式 |
+| 新增用例 | 测试数 275 → 290（+15）：`test_config_page_no_horizontal_scroll_at_min_window`、`test_empty_course_list_clears_units_and_chapters`、`test_stale_units_ignored_by_course_and_generation`、`test_timeout_discards_late_courses_response`、`test_hidden_chapters_disabled_and_not_selected`、`test_accuracy_mode_hides_skip_and_always_filters_completed`、`test_refresh_clears_chapters_while_loading`、`test_accuracy_completed_chapter_maps_to_skipped`、`test_tagged_prep_responses_carry_request_id_and_course`、`test_same_name_chapters_with_different_ids_stay_separate`、`test_clear_filtered_logs_preserves_hidden`、`test_skips_invisible_chapters`、`test_maintainer_link_and_copy_updated`、`test_about_links_wrap_and_show_short_names`、`test_disabled_states_styled` |
+| 限制 | 真实登录、心跳与正确率提交未执行；D52 仅验证本机无依赖时的提示路径，未在安装好依赖的 Windows 环境复验批处理启动 `main.py`；设置页长链接的富文本渲染未在 Windows 真机复核 |
+
+确认证据（2026-12-16，WSL Python 3.12.3 + Windows PowerShell/cmd）：
+
+```text
+$ python3 -m compileall -q ui ui_sidecar.py
+(exit 0)
+
+$ python3 -m unittest discover -s tests -t .
+Ran 290 tests in 24.653s
+OK (skipped=1)
+
+offscreen 1040x660 配置页：
+config 1040: viewport 484 hmax 0 log_right 462 container 484
+同名章节：same-name store count 2 table rows 2
+
+$ cmd /c "cd /d F:\Welearn_helper && (echo 0)|一键启动.bat"
+未找到已安装依赖的 Python（缺少 tls_client）。
+请先执行：python -m pip install -r requirement.txt
+然后重新双击本脚本，或使用已配置依赖的 Python 3 运行 main.py。
+请按任意键继续. . .
+```
+
+根目录 exe 重建复验（2026-12-16）：
+
+```text
+root_exe size=54529164 mtime=2026-12-16 22:32:29 FileVersion='0.4.0' ProductVersion='0.4.0'
+sha256=455D18D901FE601217EDF8EA5EEECE69FB8B303C01B4DAFCB5E28590F9AFC87F
+release_exe size=54526190 sha256=6845C2B15C890201DB74E099D6B6286118040441BEE513EACFBD18E31AC8335F（未改动）
+archive_entries=3
+smoke=OK alive=True log_file=True version_marker=True frozen_marker=True tls_marker=True
+```
+
+结论：D45–D54 已确认修复；根目录 exe 已包含阶段 2A 修复并通过元数据/归档/offscreen 启动复验，`release` 包 exe 未重建。

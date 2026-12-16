@@ -66,6 +66,18 @@ class ThemeTest(unittest.TestCase):
             theme.COLORS["bg_surface"].lower(),
         )
 
+    def test_disabled_states_styled(self):
+        for token in (
+            "QCheckBox:disabled",
+            "QRadioButton:disabled",
+            "QToolButton:disabled",
+            "QListWidget:disabled",
+            "QListWidget::indicator:disabled",
+            "QCheckBox::indicator:disabled",
+            "QRadioButton::indicator:disabled",
+        ):
+            self.assertIn(token, self.qss)
+
     def test_scroll_area_stylesheet_sets_surface(self):
         self.assertIn(
             "QScrollArea {\n    border: none;\n    background-color: %s;"

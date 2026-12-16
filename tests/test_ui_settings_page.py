@@ -45,6 +45,30 @@ class SettingsPageTest(unittest.TestCase):
         for text in links:
             self.assertIn("color:", text)
 
+    def test_maintainer_link_and_copy_updated(self):
+        labels = self.page.findChildren(QLabel)
+        texts = " ".join(label.text() for label in labels)
+        self.assertIn("xj-hr/Welearn_helper", texts)
+        self.assertNotIn("YZBRH", texts)
+        self.assertNotIn("骨架阶段", texts)
+        self.assertNotIn("本地适配进程", texts)
+        self.assertIn("进程内 core 执行器", texts)
+
+    def test_about_links_wrap_and_show_short_names(self):
+        links = [
+            label
+            for label in self.page.findChildren(QLabel)
+            if "github.com" in label.text()
+        ]
+        self.assertEqual(len(links), 2)
+        for label in links:
+            self.assertTrue(label.wordWrap())
+            self.assertIn("https://github.com/", label.text())
+            self.assertIn("https://github.com/", label.toolTip())
+        joined = " ".join(label.text() for label in links)
+        self.assertIn("Avenshy/WELearnToSleeep", joined)
+        self.assertIn("xj-hr/Welearn_helper", joined)
+
     def test_colophon_notice(self):
         texts = " ".join(label.text() for label in self.page.findChildren(QLabel))
         self.assertIn("仅供学习", texts)

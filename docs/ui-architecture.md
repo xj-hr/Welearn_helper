@@ -677,6 +677,8 @@ UI → sidecar 首行 JSON：
 
 `chapter_ids` 与 `skip_completed` 在进程内 `CoreRunner` 全部生效；sidecar 回退模式下仅时长任务支持章节过滤，正确率任务会记录警告并处理全部未完成章节。
 
+UI 内部契约 `ChapterRecord`（`ui/app/core/contract.py`）包含 `name`、`status`、`duration_ms`、`detail`、`chapter_id` 五个字段，`chapter_id` 默认空字符串以兼容旧构造调用；`TaskStore.upsert_chapter` 与 `MonitorPage` 行表优先以 `chapter_id`、否则以 `name` 作为键。正确率任务中 `executed=False` 的平台已完成章节由 `CoreRunner` 映射为 `status="skipped"`、`detail="已完成"`，不计入成功行数，与 `SummaryEvent` 口径保持一致。
+
 GUI 任务队列复用同一 `TaskConfig`，逐项启动任务；队列仅存在内存中，切换账号时由 `CoreRunner` 重建会话并重新登录。
 
 ### 7.3 事件协议
@@ -688,7 +690,7 @@ sidecar → UI，每行一个 JSON 对象，UTF-8，禁止输出非 JSON 内容�
 | `state` | `state` | 状态迁移（`starting`、`running`、`paused`、`stopping`） |
 | `log` | `level`、`source`、`message` | 任意流程日志 |
 | `progress` | `scope`、`done`、`total`、`unit` | 章节进度或时长进度 |
-| `chapter` | `name`、`status`、`duration_ms`、`detail` | 单章节开始/成功/失败 |
+| `chapter` | `name`、`status`、`duration_ms`、`detail`、`chapter_id`、`executed` | 单章节开始/成功/失败；`chapter_id` 非空时 UI 以 `chapter_id` 作为章节行键，为空时回退 `name` |
 | `error` | `code`、`message`、`retryable` | 可分类错误 |
 | `summary` | `succeeded`、`failed`、`errors`、`way1_succeeded`、`way1_failed`、`way2_succeeded`、`way2_failed` | 任务结束；`way*` 为正确率任务的分项计数，时长任务为 0 |
 | `heartbeat` | `elapsed_s`、`expected_s` | 时长模式每秒一次（可选，UI 自行计时可替代） |

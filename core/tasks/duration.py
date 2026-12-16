@@ -241,6 +241,16 @@ def _select_chapters(
     for chapter in chapters:
         if wanted and chapter.id not in wanted:
             continue
+        if not chapter.isvisible:
+            emit(
+                ChapterEvent(
+                    name=chapter.location or chapter.id,
+                    status=CHAPTER_SKIPPED,
+                    detail="未开放",
+                    chapter_id=chapter.id,
+                )
+            )
+            continue
         if config.skip_completed and chapter.is_completed:
             emit(
                 ChapterEvent(

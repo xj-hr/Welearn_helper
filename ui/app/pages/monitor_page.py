@@ -303,13 +303,14 @@ class MonitorPage(QWidget):
         self.stop_button.setEnabled(state is not TaskState.STOPPING)
 
     def _on_chapter(self, record: ChapterRecord) -> None:
-        row = self._rows.get(record.name)
+        key = record.chapter_id or record.name
+        row = self._rows.get(key)
         if row is None:
             row = self.table.rowCount()
             self.table.insertRow(row)
             for column in range(4):
                 self.table.setItem(row, column, QTableWidgetItem(""))
-            self._rows[record.name] = row
+            self._rows[key] = row
             self.table.item(row, 0).setText(record.name)
 
         status_item = self.table.item(row, 1)

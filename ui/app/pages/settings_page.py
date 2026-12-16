@@ -28,7 +28,9 @@ from core.logging import get_log_path
 
 APP_VERSION = "0.4.0"
 UPSTREAM_URL = "https://github.com/Avenshy/WELearnToSleeep"
-MAINTAINER_URL = "https://github.com/YZBRH/Welearn_helper"
+MAINTAINER_URL = "https://github.com/xj-hr/Welearn_helper"
+UPSTREAM_NAME = "Avenshy/WELearnToSleeep"
+MAINTAINER_NAME = "xj-hr/Welearn_helper"
 
 
 def app_data_dir() -> Path:
@@ -222,7 +224,7 @@ class SettingsPage(QWidget):
         card = Card("安全与隐私", index="07", aside="Privacy")
         for text in (
             "· 默认不保存密码，密码不写入配置文件、日志或命令行；关闭程序后从内存释放。",
-            "· 「记住密码」需要系统凭据库支持，骨架阶段未实现。",
+            "· 「记住密码」需要系统凭据库支持，当前未提供。",
             "· 日志写入前对用户名脱敏，密码永不写入日志。",
             "· 不采集遥测数据，不向第三方发送任何信息。",
         ):
@@ -247,21 +249,25 @@ class SettingsPage(QWidget):
 
         link_style = 'style="color:%s;text-decoration:none;"' % COLORS["brand_primary"]
         upstream = QLabel(
-            f'上游项目：<a {link_style} href="{UPSTREAM_URL}">{UPSTREAM_URL}</a>'
+            f'上游项目：<a {link_style} href="{UPSTREAM_URL}">{UPSTREAM_NAME}</a>'
         )
+        upstream.setToolTip(UPSTREAM_URL)
         upstream.setOpenExternalLinks(True)
+        upstream.setWordWrap(True)
         upstream.setObjectName("Caption")
         card.add_widget(upstream)
 
         maintainer = QLabel(
-            f'维护仓库：<a {link_style} href="{MAINTAINER_URL}">{MAINTAINER_URL}</a>'
+            f'维护仓库：<a {link_style} href="{MAINTAINER_URL}">{MAINTAINER_NAME}</a>'
         )
+        maintainer.setToolTip(MAINTAINER_URL)
         maintainer.setOpenExternalLinks(True)
+        maintainer.setWordWrap(True)
         maintainer.setObjectName("Caption")
         card.add_widget(maintainer)
 
         card.add_widget(self._paragraph("许可：GPLv3（沿用上游声明）"))
-        card.add_widget(self._paragraph("界面：PySide6，通过本地适配进程执行自动化任务。"))
+        card.add_widget(self._paragraph("界面：PySide6，任务由进程内 core 执行器调度。"))
         return card
 
     def _build_colophon(self) -> QWidget:

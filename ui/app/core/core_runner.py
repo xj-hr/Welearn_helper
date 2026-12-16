@@ -85,11 +85,12 @@ TERMINAL_STATES = frozenset(
 class _RunnerWorker(QThread):
     done = Signal(int)
 
-    def __init__(self, runner: "CoreRunner", mode: str, config=None) -> None:
+    def __init__(self, runner: "CoreRunner", mode: str, config=None, request_id=None) -> None:
         super().__init__(runner)
         self.runner = runner
         self.mode = mode
         self.config: Optional[UiTaskConfig] = config
+        self.request_id = request_id
         self.code = 0
         self.request_username = (
             config.username if config is not None else runner._username
@@ -127,12 +128,18 @@ class _RunnerWorker(QThread):
                 "%s %s %s" % (event.status, event.name, event.detail),
                 runner._username,
             )
+            display_status = event.status
+            display_detail = event.detail
+            if event.status == CHAPTER_SUCCESS and not executed:
+                display_status = "skipped"
+                display_detail = event.detail or "已完成"
             runner.chapter_updated.emit(
                 ChapterRecord(
                     name=event.name,
-                    status=event.status,
+                    status=display_status,
                     duration_ms=event.duration_ms,
-                    detail=event.detail,
+                    detail=display_detail,
+                    chapter_id=chapter_id,
                 )
             )
         elif isinstance(event, SummaryEvent):
@@ -286,6 +293,9 @@ class _RunnerWorker(QThread):
                 ]
                 self.runner.courses_ready.emit(payload)
                 self.runner.courses_ready_owned.emit(self.request_username, payload)
+                self.runner.courses_ready_tagged.emit(
+                    self._request_token(), self.request_username, payload
+                )
             elif self.mode == "units":
                 self.runner.prep_stage.emit("正在获取课程信息…")
                 http, meta = self._with_relogin(
@@ -293,16 +303,18 @@ class _RunnerWorker(QThread):
                 )
                 self.runner.prep_stage.emit("正在获取单元…")
                 units = list_units(http, meta)
-                self.runner.units_ready.emit(
-                    [
-                        {
-                            "index": unit.index,
-                            "unitname": unit.unitname,
-                            "name": unit.name,
-                            "visible": unit.visible,
-                        }
-                        for unit in units
-                    ]
+                payload = [
+                    {
+                        "index": unit.index,
+                        "unitname": unit.unitname,
+                        "name": unit.name,
+                        "visible": unit.visible,
+                    }
+                    for unit in units
+                ]
+                self.runner.units_ready.emit(payload)
+                self.runner.units_ready_tagged.emit(
+                    self._request_token(), str(self.config.course_id), payload
                 )
             elif self.mode == "chapters":
                 self.runner.prep_stage.emit("正在获取课程信息…")
@@ -372,6 +384,9 @@ class _RunnerWorker(QThread):
             duration=_core_range(config.duration),
         )
 
+    def _request_token(self) -> int:
+        return self.request_id if self.request_id is not None else -1
+
     def _fail(self, code: str, message: str, terminal: bool) -> None:
         log_line("error", "任务", "%s: %s" % (code, message), self.runner._username)
         if self.mode in ("courses", "units", "chapters"):
@@ -380,8 +395,17 @@ class _RunnerWorker(QThread):
                 self.runner.prep_failed_owned.emit(
                     self.request_username, code, message
                 )
+                self.runner.prep_failed_tagged.emit(
+                    self._request_token(), code, message
+                )
             elif self.mode == "units":
                 self.runner.units_failed.emit(code, message)
+                self.runner.units_failed_tagged.emit(
+                    self._request_token(),
+                    str(self.config.course_id if self.config else ""),
+                    code,
+                    message,
+                )
             else:
                 self.runner.chapters_failed.emit(code, message)
             return
@@ -405,12 +429,16 @@ def _core_range(param):
 class CoreRunner(QObject):
     courses_ready = Signal(list)
     courses_ready_owned = Signal(str, list)
+    courses_ready_tagged = Signal(int, str, list)
     units_ready = Signal(list)
+    units_ready_tagged = Signal(int, str, list)
     chapters_ready = Signal(object)
     prep_stage = Signal(str)
     prep_failed = Signal(str, str)
     prep_failed_owned = Signal(str, str, str)
+    prep_failed_tagged = Signal(int, str, str)
     units_failed = Signal(str, str)
+    units_failed_tagged = Signal(int, str, str, str)
     chapters_failed = Signal(str, str)
     error_raised = Signal(str, str)
 
@@ -449,12 +477,12 @@ class CoreRunner(QObject):
 
     # ---- 查询 ----
 
-    def prepare(self, username: str, password: str) -> None:
+    def prepare(self, username: str, password: str, request_id=None) -> None:
         self._username = username
         self._password = password
-        self._start_or_queue("courses", None)
+        self._start_or_queue("courses", None, request_id)
 
-    def request_units(self, course_id: str) -> None:
+    def request_units(self, course_id: str, request_id=None) -> None:
         if not self._username:
             self.prep_failed.emit("CONFIG_INVALID", "请先填写账号并刷新课程")
             self.prep_failed_owned.emit(
@@ -466,9 +494,9 @@ class CoreRunner(QObject):
             password=self._password,
             course_id=str(course_id),
         )
-        self._start_or_queue("units", config)
+        self._start_or_queue("units", config, request_id)
 
-    def request_chapters(self, course_id: str, unit_index: int) -> None:
+    def request_chapters(self, course_id: str, unit_index: int, request_id=None) -> None:
         if not self._username:
             self.prep_failed.emit("CONFIG_INVALID", "请先填写账号并刷新课程")
             self.prep_failed_owned.emit(
@@ -481,7 +509,7 @@ class CoreRunner(QObject):
             course_id=str(course_id),
             unit_index=int(unit_index),
         )
-        self._start_or_queue("chapters", config)
+        self._start_or_queue("chapters", config, request_id)
 
     # ---- 执行器接口 ----
 
@@ -535,20 +563,23 @@ class CoreRunner(QObject):
     def _busy(self) -> bool:
         return self._worker is not None and self._worker.isRunning()
 
-    def _start_or_queue(self, mode: str, config) -> None:
+    def _start_or_queue(self, mode: str, config, request_id=None) -> None:
         """空闲时立即执行；忙碌时只保留最后一次查询，避免请求被静默丢弃。"""
         if self._busy():
-            self._pending_query = (mode, config)
+            self._pending_query = (mode, config, request_id)
             return
-        self._start_worker(mode, config)
+        if request_id is None:
+            self._start_worker(mode, config)
+        else:
+            self._start_worker(mode, config, request_id)
 
-    def _start_worker(self, mode: str, config=None) -> None:
+    def _start_worker(self, mode: str, config=None, request_id=None) -> None:
         self._shutting_down = False
         if mode in ("time", "accuracy"):
             self._executed_ids = []
             self._executed_succeeded = 0
             self._executed_failed = 0
-        worker = _RunnerWorker(self, mode, config)
+        worker = _RunnerWorker(self, mode, config, request_id)
         worker.done.connect(lambda code, w=worker: self._on_done(w, code))
         worker.finished.connect(worker.deleteLater)
         self._worker = worker
@@ -583,6 +614,12 @@ class CoreRunner(QObject):
                     )
         self.finished.emit(code)
         if is_current and not self._shutting_down and self._pending_query is not None:
-            mode, config = self._pending_query
+            pending = self._pending_query
             self._pending_query = None
-            self._start_worker(mode, config)
+            mode = pending[0]
+            config = pending[1]
+            request_id = pending[2] if len(pending) > 2 else None
+            if request_id is None:
+                self._start_worker(mode, config)
+            else:
+                self._start_worker(mode, config, request_id)

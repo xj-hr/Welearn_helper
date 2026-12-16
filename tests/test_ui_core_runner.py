@@ -264,6 +264,66 @@ class CoreRunnerTest(unittest.TestCase):
         self.assertEqual(record.succeeded, 1)
         self.assertEqual(record.failed, 0)
 
+    def test_accuracy_completed_chapter_maps_to_skipped(self):
+        from app.core.contract import ChapterRecord
+        from app.core.core_runner import _RunnerWorker
+        from core.events import CHAPTER_SUCCESS, ChapterEvent
+
+        runner = CoreRunner(history_path=self.history_path)
+        self.runner = runner
+        updated = []
+        runner.chapter_updated.connect(updated.append)
+        worker = _RunnerWorker(runner, "accuracy")
+
+        worker._event_sink(
+            ChapterEvent(
+                name="Unit 1 › A",
+                status=CHAPTER_SUCCESS,
+                detail="已完成",
+                chapter_id="9001",
+                executed=False,
+            )
+        )
+
+        self.assertIsInstance(updated[-1], ChapterRecord)
+        self.assertEqual(updated[-1].status, "skipped")
+        self.assertEqual(updated[-1].detail, "已完成")
+        self.assertEqual(updated[-1].chapter_id, "9001")
+
+    def test_tagged_prep_responses_carry_request_id_and_course(self):
+        responses = self._login_responses() + [
+            FakeResponse(payload={"clist": [{"cid": 295, "name": "课程", "per": 25}]}),
+            FakeResponse(),
+            FakeResponse(text='{"uid":1001,"classid":"2002"}'),
+            FakeResponse(
+                payload={
+                    "info": [
+                        {"unitname": "Unit 01", "name": "U1", "visible": "true"}
+                    ]
+                }
+            ),
+        ]
+        runner = self._make_runner(responses)
+        courses_tagged = []
+        units_tagged = []
+        runner.courses_ready_tagged.connect(
+            lambda rid, username, items: courses_tagged.append((rid, username, items))
+        )
+        runner.units_ready_tagged.connect(
+            lambda rid, course_id, items: units_tagged.append((rid, course_id, items))
+        )
+
+        runner.prepare("u", "p", request_id=11)
+        self.assertTrue(self._wait(lambda: len(courses_tagged) >= 1))
+        runner.request_units("295", request_id=22)
+        self.assertTrue(self._wait(lambda: len(units_tagged) >= 1))
+
+        self.assertEqual(courses_tagged[-1][0], 11)
+        self.assertEqual(courses_tagged[-1][1], "u")
+        self.assertEqual(units_tagged[-1][0], 22)
+        self.assertEqual(units_tagged[-1][1], "295")
+        self.assertEqual(units_tagged[-1][2][0]["index"], 1)
+
     def test_history_saved_before_finished_signal(self):
         runner = CoreRunner(history_path=self.history_path)
         self.runner = runner
