@@ -829,7 +829,7 @@ smoke=OK alive=True log=True version=True frozen=True
 
 ### Windows 人工验收（2026-12-17 候选包）
 
-- 候选包已按 `d719e34` 重建：release exe 54,537,701 字节，SHA256 `32ec0871…F21444`（完整值见记录），zip `fd3d76f7…516f2e20d37`，签名 `NotSigned`。
+- 候选包先提交验收文档 `4d8fd83` 后重建：release exe 54,537,906 字节，SHA256 `1fd07913…20599b40d`（完整值见记录），zip 54,181,098 字节 SHA256 `8d2bb909…5903fedda`，SOURCE 提交 `4d8fd83c34ef8e37436e47b38002be7e010a45f0`，签名 `NotSigned`；新候选 UIA 复验通过（同前结果）。
 - 本机 Windows 11 26200、AppliedDPI=144（150%）原生启动与 UIA 初始页/四页导航通过（密码 `IsPassword=True`；隔离 APPDATA 下日志无输入密码）；详细逐项结果见 `docs/windows-acceptance-record-2026-12-17.md`。
 - 新增 D60（P2，开放）：导航按钮在 UIA 中为 `CheckBoxControl`；待修复或书面接受。
 - 阻塞：无授权测试账号，B/D 核心真实任务未执行；非干净 Windows、100%/125% DPI、Narrator/Inspect 人工操作、双实例/故障注入与 3–5 名用户测试未执行；Go/No-Go **未通过**。

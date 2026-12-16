@@ -1,6 +1,6 @@
 # Windows 人工验收记录（2026-12-17，候选包）
 
-依据：`docs/windows-acceptance-checklist.md`；对应基线提交 `d719e34504ce79f55ae8cd0d9c4fd63fbd125707`。
+依据：`docs/windows-acceptance-checklist.md`；对应基线提交 `4d8fd83c34ef8e37436e47b38002be7e010a45f0`（代码同 `d719e34`，验收文档提交后重建）。
 本轮仅在本机 Windows 11 开发环境执行可自动化/只读的验收项；真实账号任务、干净 Windows、100%/125% DPI、Narrator/Inspect 人工操作与用户测试未执行，验收状态为 **未通过（阻塞）**。
 
 ## 1. 候选包与校验
@@ -8,11 +8,11 @@
 | 项 | 值 | 结果 |
 |---|---|---|
 | 候选目录 | `release/WelearnHelper-GUI-0.4.0-win64/` | 已重建 |
-| release exe | 54,537,701 字节；2026-12-17 00:06:03；FileVersion/ProductVersion=0.4.0 | Pass |
-| release exe SHA256 | `32ec0871ee89ab43e53a1abad7c092c15949dfa51abb98e6c0ae696370f21444` | 与 `SHA256SUMS.txt` 一致 |
-| release zip | `release/WelearnHelper-GUI-0.4.0-win64.zip`；54,180,694 字节；SHA256 `fd3d76f72ed00e4f30bda0929dc4e857a2f38628bee8d2ee5113f516f2e20d37` | 由当前候选目录重建 |
+| release exe | 54,537,906 字节；2026-12-17 00:15:59；FileVersion/ProductVersion=0.4.0 | Pass（按 `4d8fd83` 重建） |
+| release exe SHA256 | `1fd07913c5a8e0e98b451e274f80402814ded7dd30480cdfbb6ebec20599b40d` | 与 `SHA256SUMS.txt` 一致 |
+| release zip | `release/WelearnHelper-GUI-0.4.0-win64.zip`；54,181,098 字节；SHA256 `8d2bb909258c913e3ec4dc74c632f9c609efa0d7b25381ba6f9b6de5903fedda` | 由当前候选目录重建 |
 | 归档检查 | `app.ico`、`qwindows.dll`、`tls-client-64.dll` 命中 3 项 | Pass |
-| SOURCE.txt | 提交 `d719e34504ce79f55ae8cd0d9c4fd63fbd125707` | 已更新为当前候选提交 |
+| SOURCE.txt | 提交 `4d8fd83c34ef8e37436e47b38002be7e010a45f0` | 已更新为当前候选提交 |
 | CHANGELOG.md | 新增 `0.4.0 - 2026-12-17 候选包` 修订说明 | 已更新 |
 | 签名 | `Get-AuthenticodeSignature`：`NotSigned`（未提供证书） | 未解决，记录为发布风险 |
 | 根目录 exe | 54,538,559 字节；SHA256 `CB0C84F46106FFC6EE6A2FA26DBEE8AF1C1E607C5336C2C5E00FE1D87D546248` | 同提交 0.4.0；字节/哈希与 release 候选不同（构建脚本差异，未逐字节同包复验） |
@@ -25,7 +25,7 @@
 | 显示缩放 | `AppliedDPI=144`（150%） | 实际系统缩放 150%，未修改系统 DPI |
 | 工具 | Inspect.exe（Windows Kits x64）、Narrator.exe 存在 | 本轮用 Windows UI Automation API 读取树，未做 Narrator 语音人工验收 |
 | 隔离数据 | 独立临时 `APPDATA`，每次启动前清空 | 不读取/不写入用户真实 `%APPDATA%\WelearnHelper` |
-| 启动方式 | 直接启动 release 候选 exe（原生 Windows 平台，非 offscreen） | 进程窗口 `Welearn Helper` / `MainWindow` 正常出现 |
+| 启动方式 | 直接启动 release 候选 exe（原生 Windows 平台，非 offscreen） | 进程窗口 `Welearn Helper` / `MainWindow` 正常出现；重建后已用新哈希候选复验 UIA（窗口、密码掩码、四页导航均通过） |
 
 ## 3. 执行结果（对应清单 ID）
 
@@ -74,13 +74,13 @@
 ## 6. 证据摘要
 
 ```text
-release_exe=WelearnHelper-GUI.exe size=54537701 version=0.4.0
-sha256=32ec0871ee89ab43e53a1abad7c092c15949dfa51abb98e6c0ae696370f21444
-sha256sums=32ec0871ee89ab43e53a1abad7c092c15949dfa51abb98e6c0ae696370f21444  WelearnHelper-GUI.exe
-zip=WelearnHelper-GUI-0.4.0-win64.zip size=54180694
-sha256=fd3d76f72ed00e4f30bda0929dc4e857a2f38628bee8d2ee5113f516f2e20d37
+release_exe=WelearnHelper-GUI.exe size=54537906 version=0.4.0
+sha256=1fd07913c5a8e0e98b451e274f80402814ded7dd30480cdfbb6ebec20599b40d
+sha256sums=1fd07913c5a8e0e98b451e274f80402814ded7dd30480cdfbb6ebec20599b40d  WelearnHelper-GUI.exe
+zip=WelearnHelper-GUI-0.4.0-win64.zip size=54181098
+sha256=8d2bb909258c913e3ec4dc74c632f9c609efa0d7b25381ba6f9b6de5903fedda
 archive_hits=3 (app.ico, qwindows.dll, tls-client-64.dll)
-source_commit=d719e34504ce79f55ae8cd0d9c4fd63fbd125707
+source_commit=4d8fd83c34ef8e37436e47b38002be7e010a45f0
 signature=NotSigned
 native_window: title="Welearn Helper" class="MainWindow" rect=[396,183,1770,1170] (AppliedDPI=144)
 uia_password_is_password=True
