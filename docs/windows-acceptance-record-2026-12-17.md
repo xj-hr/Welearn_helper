@@ -1,21 +1,21 @@
 # Windows 人工验收记录（2026-12-17，候选包）
 
-依据：`docs/windows-acceptance-checklist.md`；对应验证基线 `9358e58e1b4298d64c93412168d5647c6393d544` + 工作区 D60 修复（未提交；提交后须重建最终候选并更新哈希）。
-本轮仅在本机 Windows 11 开发环境执行可自动化/只读的验收项；真实账号任务、干净 Windows、100%/125% DPI、Narrator/Inspect 人工操作与用户测试未执行，验收状态为 **未通过（阻塞，D60 已修复待提交）**。
+依据：`docs/windows-acceptance-checklist.md`；对应最终候选基线 `a571115c140174f95ab7d1c91553b4a0f93cdd2d`（D60 修复提交，最终候选已重建冻结）。
+本轮仅在本机 Windows 11 开发环境执行可自动化/只读的验收项；真实账号任务、干净 Windows、100%/125% DPI、Narrator/Inspect 人工操作与用户测试未执行，验收状态为 **未通过（阻塞，D60 已修复，剩余外部项未完成）**。
 
 ## 1. 候选包与校验
 
 | 项 | 值 | 结果 |
 |---|---|---|
 | 候选目录 | `release/WelearnHelper-GUI-0.4.0-win64/` | 已重建 |
-| release exe | 54,538,378 字节；2026-12-17 00:26:15；FileVersion/ProductVersion=0.4.0 | Pass（D60 验证候选，工作区未提交） |
-| release exe SHA256 | `e20e514facfe5718f41172cec383169c2b07badcb088401f334d7adeead04040` | 与 `SHA256SUMS.txt` 一致 |
-| release zip | `release/WelearnHelper-GUI-0.4.0-win64.zip`；54,181,781 字节；SHA256 `c59a740d05a148d23da90a807bf687c2ea090a38255ca8b87c6f78667cf65fe4` | 由当前验证候选目录重建；提交后需再重建 |
+| release exe | 54,538,874 字节；2026-12-17 00:32:24；FileVersion/ProductVersion=0.4.0 | Pass（最终候选，按 `a571115` 重建） |
+| release exe SHA256 | `4be5e9b41800902823249c039eacda588de0fffa0567732ecd64d2f533b7abde` | 与 `SHA256SUMS.txt` 一致 |
+| release zip | `release/WelearnHelper-GUI-0.4.0-win64.zip`；54,182,330 字节；SHA256 `81d3a726024542ee9bfc606b6dc1170aabe615b0ff41405a7c895ea7caa965aa` | 由当前最终候选目录重建 |
 | 归档检查 | `app.ico`、`qwindows.dll`、`tls-client-64.dll` 命中 3 项 | Pass |
-| SOURCE.txt | 代码基线 `9358e58` + 工作区未提交 D60 修复（已标注验证构建） | 待提交后重建并更新为最终提交 |
-| CHANGELOG.md | 记录 D60 验证构建待提交/重建状态 | 待最终候选同步 |
+| SOURCE.txt | 提交 `a571115c140174f95ab7d1c91553b4a0f93cdd2d` | 已更新为最终候选提交 |
+| CHANGELOG.md | 记录最终候选按 `a571115` 重建（D60 修复、331 项测试、验证与阻塞项） | 已更新 |
 | 签名 | `Get-AuthenticodeSignature`：`NotSigned`（未提供证书） | 未解决，记录为发布风险 |
-| 根目录 exe | 54,537,680 字节；SHA256 `87BE8BE644DB432539D46B93D7B1681CE299A18F75B5DCF31E2ED8129E7EDDF2` | 同验证代码 0.4.0；字节/哈希与 release 候选不同（构建脚本差异） |
+| 根目录 exe | 54,537,680 字节；SHA256 `87BE8BE644DB432539D46B93D7B1681CE299A18F75B5DCF31E2ED8129E7EDDF2` | 同代码 0.4.0；字节/哈希与 release 候选不同（构建脚本差异） |
 
 ## 2. 执行环境
 
@@ -60,7 +60,7 @@
 
 | 编号 | 级别 | 现象与证据 | 影响 | 建议 |
 |---|---|---|---|---|
-| D60 | P2（已修复，工作区待提交） | 修复前：Windows UIA 树中四个导航按钮为 `CheckBoxControl`。修复后复验（root exe 与 D60 验证候选 release exe）：四项均为 `ButtonControl`，四页点击切换成功 | 屏幕阅读器角色语义修正为普通按钮；键盘/Ctrl+1..4 不受影响 | 提交后重建最终候选，沿用现有回归测试 `test_nav_buttons_are_not_checkable` |
+| D60 | P2（已确认修复） | 修复前：Windows UIA 树中四个导航按钮为 `CheckBoxControl`。修复提交 `a571115` 后，最终候选复验：四项均为 `ButtonControl`，四页点击切换成功 | 屏幕阅读器角色语义修正为普通按钮；键盘/Ctrl+1..4 不受影响 | 回归测试 `test_nav_buttons_are_not_checkable`；最终候选 UIA 复验通过 |
 | 已知项（非新增） | — | 配置页页头“开始任务”在初始表单未完成时仍可点击（`enabled=True`），摘要栏开始按钮为禁用；两处主按钮并存 | 属阶段 3B UA-02 待改造项；点击页头按钮仍会校验并回到配置页首个错误 | 3B 统一主按钮与上下文动作 |
 | 环境限制 | — | 当前为开发用 Windows 11 150% 环境，非干净 Windows；无授权测试账号 | B/D 大部分项、C3/C5/C8、100%/125% DPI、干净系统、用户测试无法完成 | 按 `release-acceptance-plan.md` 在干净 Windows 10/11 x64、三档 DPI、真实授权账号与 3–5 名用户环境继续 |
 
@@ -68,20 +68,20 @@
 
 - 候选包构建与元数据/归档/哈希：通过；SOURCE/CHANGELOG 已同步当前提交。
 - P0/P1：本轮未发现新增 P0/P1（但真实任务、干净系统、Narrator/用户测试未执行，不能判定清零）。
-- P2：D60 已修复（工作区待提交）并完成本地 UIA 复验；其他旧候选包已淘汰。
-- 结论：**Go/No-Go 未通过（阻塞）**；不执行签名、打 tag 或对外发布。下一步：提交 D60 修复并重建最终候选包/冻结哈希；在干净 Windows、100%/125% DPI、Narrator/Inspect 人工项、授权测试账号与 3–5 名用户环境完成剩余验收。
+- P2：D60 已修复提交（`a571115`）并完成最终候选 UIA 复验；其他旧候选包已淘汰。
+- 结论：**Go/No-Go 未通过（阻塞）**；不执行签名、打 tag 或对外发布。下一步：在干净 Windows、100%/125% DPI、Narrator/Inspect 人工项、授权测试账号与 3–5 名用户环境完成剩余验收；通过后再执行阶段 3B 与签名发布。
 
 ## 6. 证据摘要
 
 ```text
-release_exe=WelearnHelper-GUI.exe size=54538378 version=0.4.0 (D60 验证候选，工作区未提交)
-sha256=e20e514facfe5718f41172cec383169c2b07badcb088401f334d7adeead04040
-sha256sums=e20e514facfe5718f41172cec383169c2b07badcb088401f334d7adeead04040  WelearnHelper-GUI.exe
-zip=WelearnHelper-GUI-0.4.0-win64.zip size=54181781
-sha256=c59a740d05a148d23da90a807bf687c2ea090a38255ca8b87c6f78667cf65fe4
+release_exe=WelearnHelper-GUI.exe size=54538874 version=0.4.0 (最终候选，commit a571115)
+sha256=4be5e9b41800902823249c039eacda588de0fffa0567732ecd64d2f533b7abde
+sha256sums=4be5e9b41800902823249c039eacda588de0fffa0567732ecd64d2f533b7abde  WelearnHelper-GUI.exe
+zip=WelearnHelper-GUI-0.4.0-win64.zip size=54182330
+sha256=81d3a726024542ee9bfc606b6dc1170aabe615b0ff41405a7c895ea7caa965aa
 root_exe size=54537680 sha256=87BE8BE644DB432539D46B93D7B1681CE299A18F75B5DCF31E2ED8129E7EDDF2
 archive_hits=3 (app.ico, qwindows.dll, tls-client-64.dll)
-source_commit=9358e58 + working-tree D60 fix (uncommitted; rebuild after commit)
+source_commit=a571115c140174f95ab7d1c91553b4a0f93cdd2d
 signature=NotSigned
 native_window: title="Welearn Helper" class="MainWindow" rect=[396,183,1770,1170] (AppliedDPI=144)
 uia_nav_roles=ButtonControl x4 (D60 fixed; previously CheckBoxControl)
