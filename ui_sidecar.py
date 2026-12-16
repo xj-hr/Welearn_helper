@@ -77,10 +77,17 @@ class _StoppableSession(_TimeoutSession):
     """在每次请求前检查停止标记，供无协作检查点的正确率流程使用。"""
 
     def _check(self) -> None:
-        while CONTROL.pause and not CONTROL.stop:
-            time.sleep(0.2)
         if CONTROL.stop:
             raise _TaskStopped()
+        if CONTROL.pause:
+            _emit("state", state="paused")
+            _log("已在章节边界暂停", "任务", "warning")
+            while CONTROL.pause and not CONTROL.stop:
+                time.sleep(0.2)
+            if CONTROL.stop:
+                raise _TaskStopped()
+            _emit("state", state="running")
+            _log("继续运行", "任务")
 
     def get(self, url, **kwargs):
         self._check()
@@ -721,20 +728,28 @@ def _read_stdin() -> None:
     _COMMANDS.put({})
 
 
+def _watchdog_once(now=None) -> None:
+    current = time.monotonic() if now is None else now
+    if not CONTROL.active or CONTROL.stalled:
+        return
+    if CONTROL.pause:
+        CONTROL.last_event = current
+        return
+    if current - CONTROL.last_event > 30:
+        CONTROL.stalled = True
+        CONTROL.stop = True
+        _emit(
+            "error",
+            code="NETWORK_ERROR",
+            message="超过 30 秒未收到自动化脚本事件，已请求停止",
+            retryable=True,
+        )
+
+
 def _watchdog() -> None:
     while True:
         time.sleep(5)
-        if not CONTROL.active or CONTROL.stalled:
-            continue
-        if time.monotonic() - CONTROL.last_event > 30:
-            CONTROL.stalled = True
-            CONTROL.stop = True
-            _emit(
-                "error",
-                code="NETWORK_ERROR",
-                message="超过 30 秒未收到自动化脚本事件，已请求停止",
-                retryable=True,
-            )
+        _watchdog_once()
 
 
 def main() -> int:
