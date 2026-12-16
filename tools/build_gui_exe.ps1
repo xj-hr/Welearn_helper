@@ -43,9 +43,16 @@ if ($LASTEXITCODE -ne 0) {
 }
 
 if (-not $Version) {
-    $hit = Select-String -Path (Join-Path $root "ui\app\pages\settings_page.py") `
-        -Pattern 'APP_VERSION\s*=\s*"([^"]+)"' | Select-Object -First 1
-    if (-not $hit) { throw "未能从 settings_page.py 解析 APP_VERSION" }
+    $versionFile = Join-Path $root "core\version.py"
+    $hit = $null
+    if (Test-Path $versionFile) {
+        $hit = Select-String -Path $versionFile -Pattern 'APP_VERSION\s*=\s*"([^"]+)"' | Select-Object -First 1
+    }
+    if (-not $hit) {
+        $hit = Select-String -Path (Join-Path $root "ui\app\pages\settings_page.py") `
+            -Pattern 'APP_VERSION\s*=\s*"([^"]+)"' | Select-Object -First 1
+    }
+    if (-not $hit) { throw "未能从 core/version.py 或 settings_page.py 解析 APP_VERSION" }
     $Version = $hit.Matches[0].Groups[1].Value
 }
 Write-Output "version: $Version"

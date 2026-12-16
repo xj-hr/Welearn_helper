@@ -1,6 +1,7 @@
 import welearn_time
 import welearn_accuracy
 from core.logging import setup_file_logging
+from core.version import APP_VERSION
 
 try:
     setup_file_logging()
@@ -8,7 +9,7 @@ except OSError:
     pass
 
 print("**********  Created By Avenshy & SSmJaE  **********")
-print("                 完成度/时长工具 Version:0.4.0")
+print("                 完成度/时长工具 Version:%s" % APP_VERSION)
 print("         原项目作者github https://github.com/Avenshy")
 print("         更新维护者github https://github.com/xj-hr/Welearn_helper/")
 print("***************************************************\n")

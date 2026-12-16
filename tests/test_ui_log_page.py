@@ -1,7 +1,7 @@
 import unittest
 from unittest.mock import patch
 
-from tests.qt_support import HAS_QT, ensure_app
+from tests.qt_support import HAS_QT, ensure_app, flush_deferred_deletes
 
 if HAS_QT:
     from PySide6.QtWidgets import QMessageBox
@@ -25,6 +25,7 @@ class LogPageTest(unittest.TestCase):
         self.page.deleteLater()
         self.store.deleteLater()
         self.app.processEvents()
+        flush_deferred_deletes()
 
     def test_empty_state(self):
         self.assertEqual(self.page.stack.currentIndex(), 0)

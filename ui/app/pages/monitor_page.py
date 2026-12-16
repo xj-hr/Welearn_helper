@@ -30,6 +30,7 @@ from ..core.contract import (
     ChapterRecord,
     Summary,
     TaskConfig,
+    TaskMode,
     TaskState,
 )
 from ..core.store import TaskStore
@@ -145,7 +146,7 @@ class MonitorPage(QWidget):
         return page
 
     def _build_info_card(self) -> Card:
-        card = Card("当前任务", aside="Summary")
+        card = Card("当前任务", index="06", aside="Summary")
         grid = QGridLayout()
         grid.setHorizontalSpacing(16)
         grid.setVerticalSpacing(4)
@@ -157,6 +158,8 @@ class MonitorPage(QWidget):
         self.info_start = self._value_label()
         self.info_way1 = self._value_label()
         self.info_way2 = self._value_label()
+        self.way1_key = self._key_label("方式1")
+        self.way2_key = self._key_label("方式2")
 
         grid.addWidget(self._key_label("类型"), 0, 0)
         grid.addWidget(self.info_type, 0, 1)
@@ -168,9 +171,9 @@ class MonitorPage(QWidget):
         grid.addWidget(self.info_param, 1, 3)
         grid.addWidget(self._key_label("开始"), 2, 0)
         grid.addWidget(self.info_start, 2, 1, 1, 3)
-        grid.addWidget(self._key_label("方式1"), 3, 0)
+        grid.addWidget(self.way1_key, 3, 0)
         grid.addWidget(self.info_way1, 3, 1)
-        grid.addWidget(self._key_label("方式2"), 3, 2)
+        grid.addWidget(self.way2_key, 3, 2)
         grid.addWidget(self.info_way2, 3, 3)
         grid.setColumnStretch(1, 1)
         grid.setColumnStretch(3, 1)
@@ -179,7 +182,7 @@ class MonitorPage(QWidget):
         return card
 
     def _build_chapters_card(self) -> Card:
-        card = Card("章节明细", index="05", aside="Chapter Ledger")
+        card = Card("章节明细", index="07", aside="Chapter Ledger")
 
         toolbar = QHBoxLayout()
         toolbar.setSpacing(10)
@@ -188,6 +191,7 @@ class MonitorPage(QWidget):
         self.progress_bar.setTextVisible(False)
         self.progress_bar.setRange(0, 1)
         self.progress_bar.setValue(0)
+        self.progress_bar.setAccessibleName("章节进度")
         self.progress_label = QLabel("0 / 0 章节")
         self.progress_label.setObjectName("Caption")
         self.failed_only = QCheckBox("仅看失败")
@@ -200,6 +204,7 @@ class MonitorPage(QWidget):
 
         self.table = QTableWidget(0, 4)
         self.table.setHorizontalHeaderLabels(["章节", "状态", "耗时", "说明"])
+        self.table.setAccessibleName("章节明细表")
         self.table.verticalHeader().setVisible(False)
         self.table.setShowGrid(False)
         self.table.setEditTriggers(QAbstractItemView.NoEditTriggers)
@@ -209,8 +214,9 @@ class MonitorPage(QWidget):
         header.setSectionResizeMode(0, QHeaderView.Stretch)
         header.setSectionResizeMode(1, QHeaderView.ResizeToContents)
         header.setSectionResizeMode(2, QHeaderView.ResizeToContents)
-        header.setSectionResizeMode(3, QHeaderView.ResizeToContents)
+        header.setSectionResizeMode(3, QHeaderView.Interactive)
         header.setDefaultAlignment(Qt.AlignLeft | Qt.AlignVCenter)
+        self.table.setColumnWidth(3, 240)
         self.table.verticalHeader().setDefaultSectionSize(40)
         self.table.setMinimumHeight(180)
 
@@ -218,10 +224,11 @@ class MonitorPage(QWidget):
         return card
 
     def _build_error_card(self) -> Card:
-        card = Card("错误摘要", index="06", aside="Errors")
+        card = Card("错误摘要", index="08", aside="Errors")
         self.error_empty = QLabel("暂无错误")
         self.error_empty.setObjectName("Muted")
         self.error_list = QListWidget()
+        self.error_list.setAccessibleName("错误摘要列表")
         self.error_list.setMaximumHeight(110)
         self.error_list.setVisible(False)
         card.add_widget(self.error_empty)
@@ -275,6 +282,14 @@ class MonitorPage(QWidget):
         self.info_start.setText("—")
         self.info_way1.setText("0 / 0")
         self.info_way2.setText("0 / 0")
+        show_way = config.mode is TaskMode.ACCURACY
+        for widget in (
+            self.way1_key,
+            self.info_way1,
+            self.way2_key,
+            self.info_way2,
+        ):
+            widget.setVisible(show_way)
 
     def _apply_state(self, state: TaskState) -> None:
         self.status_stat.set_value(state.label, STATE_TONE[state])
@@ -291,6 +306,7 @@ class MonitorPage(QWidget):
         self.pause_button.setEnabled(state is TaskState.RUNNING)
 
         self.resume_button.setVisible(state is TaskState.PAUSED)
+        self.resume_button.setEnabled(state is TaskState.PAUSED)
 
         show_stop = state in (
             TaskState.STARTING,
@@ -300,7 +316,7 @@ class MonitorPage(QWidget):
             TaskState.STOPPING,
         )
         self.stop_button.setVisible(show_stop)
-        self.stop_button.setEnabled(state is not TaskState.STOPPING)
+        self.stop_button.setEnabled(show_stop and state is not TaskState.STOPPING)
 
     def _on_chapter(self, record: ChapterRecord) -> None:
         key = record.chapter_id or record.name
@@ -311,15 +327,21 @@ class MonitorPage(QWidget):
             for column in range(4):
                 self.table.setItem(row, column, QTableWidgetItem(""))
             self._rows[key] = row
-            self.table.item(row, 0).setText(record.name)
+            name_item = self.table.item(row, 0)
+            name_item.setText(record.name)
+            name_item.setToolTip(record.name)
 
         status_item = self.table.item(row, 1)
         status_item.setText(CHAPTER_STATUS.get(record.status, record.status))
-        status_item.setForeground(QColor(STATUS_COLOR.get(record.status, "#1B1F24")))
+        status_item.setForeground(
+            QColor(STATUS_COLOR.get(record.status, COLORS["text_primary"]))
+        )
 
         duration = f"{record.duration_ms / 1000:.1f}s" if record.duration_ms else "—"
         self.table.item(row, 2).setText(duration)
-        self.table.item(row, 3).setText(record.detail)
+        detail_item = self.table.item(row, 3)
+        detail_item.setText(record.detail)
+        detail_item.setToolTip(record.detail)
         self._apply_failed_filter(row)
         self._update_result_stat()
 

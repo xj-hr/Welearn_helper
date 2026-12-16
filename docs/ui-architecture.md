@@ -610,6 +610,10 @@ Linux/WSL 需安装中文字体（微软雅黑、宋体），否则中文会显�
 - `Esc` 关闭对话框。
 - 状态不只用颜色区分，徽章同时显示文本。
 - 最小对比度按 WCAG AA 校验正文与背景（`#1B1F24` on `#FFFFFF` 约 16:1；`#5B6472` on `#FFFFFF` 约 5.9:1）。
+- 焦点可见：`QPushButton`、`QComboBox`、`QCheckBox`、`QRadioButton`、`QListWidget`、`QTableWidget` 提供 `:focus` 样式；关键输入与列表设置 `accessibleName`。
+- 字号下限：全局 QSS 最小字号 11px（2026-12-16 从 8/9/10px 提升）；Qt6 默认高 DPI 缩放生效。
+- 禁用态：复选框/单选框/列表/工具按钮提供 `:disabled` 样式与禁用指示器。
+- 未验证：Windows Inspect.exe/Narrator 真机 UIA 树检查与 100%/125%/150% DPI 人工验收。
 
 ---
 

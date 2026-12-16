@@ -4,8 +4,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from PySide6.QtCore import Qt, QTimer, QUrl, Signal
-from PySide6.QtGui import QDesktopServices
+from PySide6.QtCore import Qt, QTimer, Signal
 from PySide6.QtWidgets import (
     QAbstractItemView,
     QButtonGroup,
@@ -29,6 +28,7 @@ from PySide6.QtWidgets import (
 )
 
 from ..core.contract import RangeParam, TaskConfig, TaskMode, mask_username
+from ..core.path_actions import open_directory
 from ..core.store import TaskStore
 from ..theme import set_letter_spacing
 from core.cache import CourseCache
@@ -193,17 +193,21 @@ class ConfigPage(QWidget):
         self.username_edit = QLineEdit()
         self.username_edit.setPlaceholderText("学号或邮箱")
         self.username_edit.setClearButtonEnabled(True)
+        self.username_edit.setAccessibleName("用户名")
 
         self.password_edit = QLineEdit()
         self.password_edit.setPlaceholderText("登录密码")
         self.password_edit.setEchoMode(QLineEdit.Password)
+        self.password_edit.setAccessibleName("密码")
 
         self.show_password = QToolButton()
         self.show_password.setText("显示")
         self.show_password.setCheckable(True)
+        self.show_password.setAccessibleName("显示或隐藏密码")
 
         self.account_combo = QComboBox()
         self.account_combo.addItem("选择历史账号", "")
+        self.account_combo.setAccessibleName("历史账号")
 
         password_row = QHBoxLayout()
         password_row.setSpacing(6)
@@ -255,11 +259,13 @@ class ConfigPage(QWidget):
         grid.setVerticalSpacing(6)
 
         self.course_combo = QComboBox()
+        self.course_combo.setAccessibleName("课程")
         self.refresh_button = QPushButton("刷新")
         self.log_button = QPushButton("日志")
         self.log_button.setToolTip("打开日志目录")
 
         self.unit_combo = QComboBox()
+        self.unit_combo.setAccessibleName("单元")
         self.course_error = self._error_label()
         self.unit_error = self._error_label()
 
@@ -304,6 +310,7 @@ class ConfigPage(QWidget):
         self.chapter_list = QListWidget()
         self.chapter_list.setMaximumHeight(220)
         self.chapter_list.setSelectionMode(QAbstractItemView.NoSelection)
+        self.chapter_list.setAccessibleName("章节清单")
         card.add_widget(self.chapter_list)
 
         self.chapter_status = QLabel("选择课程与单元后加载章节。")
@@ -501,6 +508,7 @@ class ConfigPage(QWidget):
         self.reset_button = QPushButton("重置")
         self.start_button = QPushButton("开始任务")
         self.start_button.setObjectName("Primary")
+        self.start_button.setAccessibleName("开始任务")
         buttons.addWidget(self.reset_button)
         buttons.addWidget(self.start_button)
         layout.addLayout(buttons)
@@ -1196,11 +1204,7 @@ class ConfigPage(QWidget):
     def _open_log_dir(self) -> None:
         path = get_log_path()
         directory = path.parent if path else default_log_dir()
-        try:
-            directory.mkdir(parents=True, exist_ok=True)
-        except OSError:
-            pass
-        QDesktopServices.openUrl(QUrl.fromLocalFile(str(directory)))
+        open_directory(directory, self)
 
     def _refresh_courses(self) -> None:
         self._load_error = ""

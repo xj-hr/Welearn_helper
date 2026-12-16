@@ -8,6 +8,7 @@ from core.logging import (
     LOGGER_NAME,
     log_exception,
     log_line,
+    mask_text,
     mask_username,
     setup_file_logging,
     setup_file_logging_safe,
@@ -58,6 +59,14 @@ class FileLoggingTest(unittest.TestCase):
     def test_mask_username_short(self):
         self.assertEqual(mask_username("ab"), "***")
         self.assertEqual(mask_username(""), "未配置")
+
+    def test_mask_text_handles_special_chars_and_truncation(self):
+        username = "user.name+tag [x]"
+        text = "hello %s again %s" % (username, username)
+        masked = mask_text(text, username)
+        self.assertNotIn(username, masked)
+        self.assertIn("u***]", masked)
+        self.assertEqual(len(mask_text("a" * 600, "u")), 500)
 
     def test_log_line_without_setup_is_noop(self):
         self.logger.handlers.clear()

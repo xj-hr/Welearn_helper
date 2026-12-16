@@ -3,7 +3,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from tests.qt_support import HAS_QT, ensure_app
+from tests.qt_support import HAS_QT, ensure_app, flush_deferred_deletes
 
 from app.core.contract import ChapterRecord, Summary, TaskConfig, TaskMode, TaskState
 
@@ -42,6 +42,7 @@ class MainWindowTest(unittest.TestCase):
         self.window.close()
         self.window.deleteLater()
         self.app.processEvents()
+        flush_deferred_deletes()
         self.tmp.cleanup()
 
     def test_page_switch_updates_header(self):
@@ -142,6 +143,62 @@ class MainWindowTest(unittest.TestCase):
         self.assertEqual(table.rowCount(), 2)
         self.assertEqual(table.item(0, 1).text(), "运行中")
         self.assertEqual(table.item(1, 1).text(), "成功")
+
+    def test_time_mode_hides_way_fields(self):
+        self.window.store.set_config(make_config(TaskMode.TIME))
+        self.app.processEvents()
+        monitor = self.window.monitor_page
+        for widget in (
+            monitor.way1_key,
+            monitor.info_way1,
+            monitor.way2_key,
+            monitor.info_way2,
+        ):
+            self.assertTrue(widget.isHidden())
+
+        self.window.store.set_config(make_config(TaskMode.ACCURACY))
+        self.app.processEvents()
+        for widget in (
+            monitor.way1_key,
+            monitor.info_way1,
+            monitor.way2_key,
+            monitor.info_way2,
+        ):
+            self.assertFalse(widget.isHidden())
+
+    def test_detail_column_interactive_with_tooltip(self):
+        from PySide6.QtWidgets import QHeaderView
+
+        self.window.store.set_state(TaskState.RUNNING)
+        self.window.store.upsert_chapter(
+            ChapterRecord(
+                name="Unit 1 › A",
+                status="success",
+                duration_ms=1000,
+                detail="很长的章节说明文本",
+                chapter_id="9001",
+            )
+        )
+        self.app.processEvents()
+        table = self.window.monitor_page.table
+        self.assertEqual(
+            table.horizontalHeader().sectionResizeMode(3), QHeaderView.Interactive
+        )
+        self.assertEqual(table.item(0, 3).toolTip(), "很长的章节说明文本")
+
+    def test_section_indices_are_unique_and_ordered(self):
+        labels = []
+        for page in (
+            self.window.config_page,
+            self.window.monitor_page,
+            self.window.settings_page,
+        ):
+            labels.extend(
+                label.text()
+                for label in page.findChildren(QLabel)
+                if label.objectName() == "SectionIndex"
+            )
+        self.assertEqual(labels, ["%02d" % index for index in range(1, 14)])
 
     def test_credential_copy_does_not_overpromise(self):
         labels = " ".join(label.text() for label in self.window.findChildren(QLabel))

@@ -14,5 +14,5 @@ ask = input
 
 def welearn_time_run() -> int:
     code = run_time_cli(ask=ask)
-    ask("Press any key to exit...")
+    ask("按任意键返回主菜单...")
     return code

@@ -2,7 +2,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from tests.qt_support import HAS_QT, ensure_app
+from tests.qt_support import HAS_QT, ensure_app, flush_deferred_deletes
 
 if HAS_QT:
     from PySide6.QtCore import Qt
@@ -40,6 +40,7 @@ class ConfigPageTest(unittest.TestCase):
         self.page.deleteLater()
         self.store.deleteLater()
         self.app.processEvents()
+        flush_deferred_deletes()
         self.tmp.cleanup()
 
     def fill_account(self):
@@ -818,6 +819,39 @@ class ConfigPageTest(unittest.TestCase):
         self.assertTrue(self.page.skip_completed_check.isVisibleTo(self.page))
         self.page.skip_completed_check.setChecked(False)
         self.assertEqual(self.page._selected_chapter_ids(), ["9001", "9002"])
+
+    def test_prep_error_codes_are_actionable_and_recoverable(self):
+        self.fill_account()
+        cases = (
+            ("AUTH_ERROR", "账号或密码错误", "detail"),
+            ("SECURITY_CHECK", "平台要求额外验证", "detail"),
+            ("PLATFORM_CHANGED", "平台响应异常", "detail"),
+            ("TIMEOUT", "请求超时", "detail"),
+            ("UNEXPECTED", "内部异常", "内部异常"),
+        )
+        for code, expected, message in cases:
+            with self.subTest(code=code):
+                self.page.set_prep_error(code, message)
+                self.assertIn(expected, self.page.course_error.text())
+                self.assertTrue(self.page.refresh_button.isEnabled())
+                self.assertFalse(self.page.start_button.isEnabled())
+
+        self.page.set_courses(COURSES, owner="20230001")
+        self.assertEqual(self.page.course_error.text(), "")
+
+    def test_key_controls_have_accessible_names(self):
+        expected = {
+            self.page.username_edit: "用户名",
+            self.page.password_edit: "密码",
+            self.page.show_password: "显示或隐藏密码",
+            self.page.account_combo: "历史账号",
+            self.page.course_combo: "课程",
+            self.page.unit_combo: "单元",
+            self.page.chapter_list: "章节清单",
+            self.page.start_button: "开始任务",
+        }
+        for widget, name in expected.items():
+            self.assertEqual(widget.accessibleName(), name)
 
     def test_refresh_clears_chapters_while_loading(self):
         self.fill_account()

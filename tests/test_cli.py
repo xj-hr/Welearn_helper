@@ -287,6 +287,21 @@ class AccuracyCliTest(unittest.TestCase):
 
     @patch("core.cli._login")
     @patch("core.cli.list_courses")
+    def test_q_exits_without_error(self, list_courses, login):
+        list_courses.return_value = [Course(id="295", name="课程", percent=25)]
+
+        code = run_accuracy_cli(
+            ask=answers(["u", "q"]),
+            out=self.out,
+            http=self.http,
+            ask_password=answers(["p"]),
+        )
+
+        self.assertEqual(code, 0)
+        self.assertIn("已退出", "\n".join(self.lines))
+
+    @patch("core.cli._login")
+    @patch("core.cli.list_courses")
     @patch("core.cli.load_meta")
     @patch("core.cli.list_units")
     @patch("core.cli.list_chapters")

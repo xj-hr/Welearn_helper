@@ -28,7 +28,7 @@
 
 
 **********  Created By Avenshy & SSmJaE  **********
-                Version : 0.3.0
+                Version : 0.4.0
    基于GPL3.0，完全开源，免费，禁止二次倒卖或商用
    https://www.github.com/Avenshy/WELearnToSleeep
                 仅供学习，勿滥用

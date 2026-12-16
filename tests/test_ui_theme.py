@@ -78,6 +78,23 @@ class ThemeTest(unittest.TestCase):
         ):
             self.assertIn(token, self.qss)
 
+    def test_focus_states_styled(self):
+        for token in (
+            "QPushButton:focus",
+            "QPushButton#Primary:focus",
+            "QComboBox:focus",
+            "QCheckBox:focus",
+            "QRadioButton:focus",
+            "QListWidget:focus",
+            "QTableWidget:focus",
+        ):
+            self.assertIn(token, self.qss)
+
+    def test_font_size_floor_11px(self):
+        sizes = [int(value) for value in re.findall(r"font-size:\s*(\d+)px", self.qss)]
+        self.assertTrue(sizes)
+        self.assertGreaterEqual(min(sizes), 11)
+
     def test_scroll_area_stylesheet_sets_surface(self):
         self.assertIn(
             "QScrollArea {\n    border: none;\n    background-color: %s;"

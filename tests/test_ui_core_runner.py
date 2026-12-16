@@ -3,7 +3,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from tests.qt_support import HAS_QT, ensure_app
+from tests.qt_support import HAS_QT, ensure_app, flush_deferred_deletes
 
 if HAS_QT:
     from PySide6.QtCore import QEventLoop, QTimer
@@ -59,6 +59,7 @@ class CoreRunnerTest(unittest.TestCase):
             self.runner.shutdown()
             self.runner.deleteLater()
         self.app.processEvents()
+        flush_deferred_deletes()
         self.tmp.cleanup()
 
     def _pump(self, ms: int) -> None:

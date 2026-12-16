@@ -4,13 +4,14 @@ from __future__ import annotations
 
 import os
 import platform as platform_module
+import re
 import struct
 import sys
 from datetime import datetime
 from pathlib import Path
 
 import PySide6
-from PySide6.QtCore import Qt, QUrl
+from PySide6.QtCore import Qt
 from PySide6.QtGui import QDesktopServices
 from PySide6.QtWidgets import (
     QApplication,
@@ -22,11 +23,12 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from ..core.path_actions import open_directory
 from ..theme import COLORS
 from ..widgets.card import Card
 from core.logging import get_log_path
+from core.version import APP_VERSION
 
-APP_VERSION = "0.4.0"
 UPSTREAM_URL = "https://github.com/Avenshy/WELearnToSleeep"
 MAINTAINER_URL = "https://github.com/xj-hr/Welearn_helper"
 UPSTREAM_NAME = "Avenshy/WELearnToSleeep"
@@ -93,9 +95,9 @@ class SettingsPage(QWidget):
         left = QVBoxLayout()
         left.setSpacing(14)
         left.addWidget(self._build_storage_card())
-        left.addWidget(self._build_diagnostics_card())
         left.addWidget(self._build_security_card())
         left.addWidget(self._build_compliance_card())
+        left.addWidget(self._build_diagnostics_card())
         left.addStretch()
         content.addLayout(left, 1)
 
@@ -113,7 +115,7 @@ class SettingsPage(QWidget):
         card = Card(
             "存储",
             "配置文件与日志均保存在本机，不上传。",
-            index="06",
+            index="09",
             aside="Storage",
         )
 
@@ -143,6 +145,7 @@ class SettingsPage(QWidget):
 
         button = QPushButton("打开")
         button.setFixedWidth(64)
+        button.setAccessibleName("打开%s目录" % title)
         button.clicked.connect(lambda: self._open_dir(path))
 
         row.addWidget(name)
@@ -154,7 +157,7 @@ class SettingsPage(QWidget):
         card = Card(
             "诊断",
             "反馈问题时请附上以下信息，密码不会出现在其中。",
-            index="10",
+            index="12",
             aside="Diagnostics",
         )
         for title, value in self._diagnostic_values().items():
@@ -199,12 +202,22 @@ class SettingsPage(QWidget):
             return "源码运行"
         return "已签名（未校验）" if _has_authenticode(Path(sys.executable)) else "未签名"
 
-    def _copy_diagnostics(self) -> None:
-        text = "\n".join(
-            "%s: %s" % (title, value)
+    @staticmethod
+    def _redact_paths(text: str) -> str:
+        value = re.sub(r"(?i)([a-z]:\\Users\\)[^\\]+", r"\1***", str(text))
+        home = str(Path.home())
+        if home:
+            value = value.replace(home, str(Path(home).parent / "***"))
+        return value
+
+    def _diagnostics_text(self) -> str:
+        return "\n".join(
+            "%s: %s" % (title, self._redact_paths(str(value)))
             for title, value in self._diagnostic_values().items()
         )
-        QApplication.clipboard().setText(text)
+
+    def _copy_diagnostics(self) -> None:
+        QApplication.clipboard().setText(self._diagnostics_text())
 
     def _info_row(self, title: str, value) -> QHBoxLayout:
         row = QHBoxLayout()
@@ -221,7 +234,7 @@ class SettingsPage(QWidget):
         return row
 
     def _build_security_card(self) -> Card:
-        card = Card("安全与隐私", index="07", aside="Privacy")
+        card = Card("安全与隐私", index="10", aside="Privacy")
         for text in (
             "· 默认不保存密码，密码不写入配置文件、日志或命令行；关闭程序后从内存释放。",
             "· 「记住密码」需要系统凭据库支持，当前未提供。",
@@ -232,7 +245,7 @@ class SettingsPage(QWidget):
         return card
 
     def _build_compliance_card(self) -> Card:
-        card = Card("合规与免责", index="08", aside="Compliance")
+        card = Card("合规与免责", index="11", aside="Compliance")
         for text in (
             "· 本工具通过自动化请求模拟学习行为，可能违反平台用户协议。",
             "· 可能导致账号受限、学习记录无效等后果，由使用者自行承担。",
@@ -244,7 +257,7 @@ class SettingsPage(QWidget):
         return card
 
     def _build_about_card(self) -> Card:
-        card = Card("关于", index="09", aside="Colophon")
+        card = Card("关于", index="13", aside="Colophon")
         card.add_widget(self._paragraph(f"Welearn Helper {APP_VERSION}"))
 
         link_style = 'style="color:%s;text-decoration:none;"' % COLORS["brand_primary"]
@@ -285,5 +298,4 @@ class SettingsPage(QWidget):
         return label
 
     def _open_dir(self, path: Path) -> None:
-        path.mkdir(parents=True, exist_ok=True)
-        QDesktopServices.openUrl(QUrl.fromLocalFile(str(path)))
+        open_directory(path, self)

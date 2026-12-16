@@ -32,6 +32,7 @@ from .http import (
 from .logging import log_line
 from .tasks.accuracy import ACCURACY_CHAPTER_INTERVAL, run_accuracy
 from .tasks.duration import REQUEST_INTERVAL, run_duration
+from .version import APP_VERSION
 
 EXIT_OK = 0
 EXIT_CONFIG = 2
@@ -188,12 +189,12 @@ def _print_errors(out: Callable[[str], None], summary: SummaryEvent) -> None:
     out(
         "\n\n\n"
         "**********  Created By Avenshy & SSmJaE  **********\n"
-        "                Version : 0.3.0\n"
+        "                Version : %s\n"
         "   基于GPL3.0，完全开源，免费，禁止二次倒卖或商用\n"
         "   https://www.github.com/Avenshy/WELearnToSleeep\n"
         "                仅供学习，勿滥用\n"
         "***************************************************"
-        "\n\n\n\n"
+        "\n\n\n\n" % APP_VERSION
     )
 
 
@@ -390,9 +391,11 @@ def run_accuracy_cli(
                 % (index, course.id, course.percent, course.name)
             )
 
-        course = _resolve_course(
-            ask("\n请输入需要完成的课程序号或 id（上方[]内的数字）: "), courses
-        )
+        answer = ask("\n请输入需要完成的课程序号或 id（上方[]内的数字）: ")
+        if answer.strip().lower() in ("q", "quit", "exit"):
+            out("已退出")
+            return EXIT_OK
+        course = _resolve_course(answer, courses)
         if course is None:
             out("课程序号异常")
             return EXIT_CONFIG

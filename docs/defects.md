@@ -1,7 +1,7 @@
 # 缺陷追踪
 
 更新：2026-12-16
-代码基线：`4bf622a`（阶段 1 P1 已提交；阶段 2A D45–D54 修复在工作区待提交）
+代码基线：`c8083d2`（阶段 2A 已提交；阶段 2B D55–D59 修复在工作区待提交）
 关联文档：交接快照见 `README.md`；工作规则见 `AGENTS.md`
 
 ## 状态定义
@@ -81,6 +81,11 @@
 | D52 | P2 | `一键启动.bat` 直接依赖 PATH 中未装依赖的 Windows Python，双击即报错（审计 D15） | `一键启动.bat` 解释器探测与中文指引 | 已确认修复 |
 | D53 | P2 | 设置页维护仓库链接指向旧仓库、文案过时，关于页长 URL 被裁切（审计 D16、D17） | `ui/app/pages/settings_page.py`；`main.py` banner | 已确认修复 |
 | D54 | P2 | QSS 缺少复选框/单选框/列表/工具按钮禁用态，锁定后外观不可辨（审计 D18） | `ui/app/theme.py` `:disabled` 规则与列表指示器样式 | 已确认修复 |
+| D55 | P3 | 全局 8–10px 小字号可读性差，且无界面缩放基线（审计 D19） | `ui/app/theme.py` 全量字号下限 11px；`docs/ui-architecture.md` 6.4 | 已确认修复 |
+| D56 | P3 | 监控页状态回退色硬编码 `#1B1F24`，未登记主题（审计 D20） | `ui/app/pages/monitor_page.py` 改用 `COLORS["text_primary"]` | 已确认修复 |
+| D57 | P3 | 版本号多套来源、正确率 CLI 无 q 退出、薄壳提示“Press any key to exit”误导（审计 D21） | `core/version.py`；`main.py`、`core/cli.py`、`ui/app/pages/settings_page.py`、`welearn_*.py`、`tools/build_gui_*.ps1` | 已确认修复 |
+| D58 | P3 | 时长模式仍显示方式1/方式2；说明列 ResizeToContents 挤压；跨页卡片编号重复（审计 D22） | `ui/app/pages/monitor_page.py`；`ui/app/pages/settings_page.py` 统一编号 01–13 | 已确认修复 |
+| D59 | P3 | 设置/配置页打开目录无异常处理，失败无提示或弹全局异常（审计 D23） | `ui/app/core/path_actions.py` `open_directory`；`ui/app/pages/settings_page.py`、`config_page.py` | 已确认修复 |
 
 ## 已修复确认记录
 
@@ -746,3 +751,38 @@ smoke=OK alive=True log_file=True version_marker=True frozen_marker=True tls_mar
 ```
 
 结论：D45–D54 已确认修复；根目录 exe 已包含阶段 2A 修复并通过元数据/归档/offscreen 启动复验，`release` 包 exe 未重建。
+
+### UI 审计阶段 2B P3 修复与系统补盲（审计 D19–D23 → D55–D59 + S1–S7）
+
+| 项 | 内容 |
+|---|---|
+| 提交 | 工作区未提交（基线 `c8083d2`） |
+| 修复概要 | 字号下限 11px；监控页主题色；版本单一来源与 CLI q 退出/薄壳文案；监控页方式字段隐藏、说明列固定初宽+tooltip、卡片编号统一 01–13；统一目录打开异常处理；新增焦点可见 QSS 与关键控件 accessibleName；诊断复制 home 路径脱敏；CI 增加 Python 3.12 UI job |
+| 系统补盲 | S1 状态矩阵 10 状态 × 按钮/编辑性/守卫测试；S2 焦点/无障碍名测试（真实 UIA/Narrator 待真机）；S3 `docs/ui-threat-model.md` + 脱敏/并发迁移测试；S4 `docs/ui-perf-baseline.md` + 性能阈值测试；S5 双实例/旧格式/损坏备份测试；S6 认证/平台/超时/未知错误 UI 提示与恢复测试；S7 文案/版本/颜色扫描与 CI UI job |
+| 新增用例 | 测试数 290 → 317（+27），覆盖状态矩阵、性能、脱敏、打开目录失败、CLI q、版本/文案扫描、焦点/字号/唯一编号、故障文案等 |
+| 限制 | 真实登录/心跳/提交未执行；Windows Inspect.exe/Narrator、100%/125%/150% DPI 与目标用户测试未执行；性能为 WSL offscreen 单次测量；settings/cache 多实例仍为 last-write-wins |
+
+确认证据（2026-12-16，WSL Python 3.12.3 + Windows PowerShell）：
+
+```text
+$ python3 -m compileall -q ui ui_sidecar.py core
+(exit 0)
+
+$ python3 -m unittest discover -s tests -t .
+Ran 317 tests in 5.755s
+OK (skipped=1)
+
+offscreen 验证：
+qss font sizes: min=11 max=27
+config 1040: hmax=0 log_right=462 viewport=484
+monitor 1040: viewport_h=158 way_hidden=True
+section indices: ['01','02','03','04','05','06','07','08','09','10','11','12','13']
+
+根目录 exe 重建复验：
+root_exe size=54530525 FileVersion='0.4.0' ProductVersion='0.4.0'
+sha256=47E8AE864DB7026E19D532EC813EFECDD5A92E2A7A04E7D1C0B0C87221057326
+archive_entries=3
+smoke=OK alive=True log=True version=True frozen=True
+```
+
+结论：D55–D59 已确认修复；S1–S7 自动化检查通过；外部 UIA/DPI/用户测试待真机执行。

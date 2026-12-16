@@ -88,7 +88,7 @@ QLabel#Brand {
 
 QLabel#BrandSub {
     font-family: "@mono@";
-    font-size: 8px;
+    font-size: 11px;
     color: @muted@;
 }
 
@@ -102,7 +102,7 @@ QLabel#Seal {
 
 QLabel#Kicker {
     font-family: "@mono@";
-    font-size: 9px;
+    font-size: 11px;
     color: @muted@;
 }
 
@@ -115,13 +115,13 @@ QLabel#PageTitle {
 
 QLabel#Dateline {
     font-family: "@mono@";
-    font-size: 8px;
+    font-size: 11px;
     color: @muted@;
 }
 
 QLabel#FootlineLabel {
     font-family: "@mono@";
-    font-size: 8px;
+    font-size: 11px;
     color: @muted@;
 }
 
@@ -134,13 +134,13 @@ QLabel#SectionTitle {
 
 QLabel#SectionIndex {
     font-family: "@mono@";
-    font-size: 9px;
+    font-size: 11px;
     color: @accent@;
 }
 
 QLabel#SectionAside {
     font-family: "@mono@";
-    font-size: 8px;
+    font-size: 11px;
     color: @muted@;
 }
 
@@ -156,7 +156,7 @@ QLabel#Muted {
 
 QLabel#SpineNote {
     color: @muted@;
-    font-size: 10px;
+    font-size: 11px;
     border-top: 1px solid @border@;
     padding-top: 10px;
 }
@@ -191,7 +191,7 @@ QLabel#StatValue[tone="running"] {
 
 QLabel#StatKey {
     font-family: "@mono@";
-    font-size: 8px;
+    font-size: 11px;
     color: @muted@;
 }
 
@@ -208,14 +208,14 @@ QLabel#AccountChip {
     padding: 5px 10px;
     color: @secondary@;
     font-family: "@mono@";
-    font-size: 10px;
+    font-size: 11px;
 }
 
 QLabel#StatusBadge {
     border: 1px solid @border_strong@;
     padding: 5px 10px;
     font-family: "@mono@";
-    font-size: 10px;
+    font-size: 11px;
 }
 
 QLabel#StatusBadge[tone="idle"] {
@@ -279,6 +279,18 @@ QPushButton:disabled {
     color: @muted@;
     border-color: @border@;
     background-color: transparent;
+}
+
+QPushButton:focus {
+    border: 1px solid @accent@;
+}
+
+QPushButton#Primary:focus {
+    border: 2px solid @accent_deep@;
+}
+
+QPushButton#NavButton:focus {
+    border-left: 3px solid @accent@;
 }
 
 QPushButton#Primary {
@@ -475,6 +487,10 @@ QCheckBox:disabled, QRadioButton:disabled {
     color: @muted@;
 }
 
+QCheckBox:focus, QRadioButton:focus {
+    color: @accent@;
+}
+
 QCheckBox::indicator:disabled {
     border-color: @border@;
     background-color: @bg_subtle@;
@@ -543,7 +559,7 @@ QHeaderView::section {
     border-bottom: 1px solid @ink@;
     padding: 6px 8px;
     font-family: "@mono@";
-    font-size: 9px;
+    font-size: 11px;
     font-weight: 500;
 }
 
@@ -566,6 +582,10 @@ QListWidget {
 QListWidget:disabled {
     color: @muted@;
     border-color: @border@;
+}
+
+QListWidget:focus, QTableWidget:focus {
+    border: 1px solid @accent@;
 }
 
 QListWidget::item:disabled {

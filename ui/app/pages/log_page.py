@@ -73,12 +73,14 @@ class LogPage(QWidget):
         level_label = QLabel("级别")
         level_label.setObjectName("Caption")
         self.level_combo = QComboBox()
+        self.level_combo.setAccessibleName("日志级别")
         for label, value in LEVEL_OPTIONS:
             self.level_combo.addItem(label, value)
         self.level_combo.setFixedWidth(112)
 
         self.search_edit = QLineEdit()
         self.search_edit.setPlaceholderText("搜索关键字")
+        self.search_edit.setAccessibleName("搜索日志关键字")
         self.search_edit.setClearButtonEnabled(True)
         self.search_edit.setFixedWidth(240)
 
@@ -120,6 +122,7 @@ class LogPage(QWidget):
     def _build_table(self) -> QTableWidget:
         self.table = QTableWidget(0, 4)
         self.table.setHorizontalHeaderLabels(["时间", "级别", "来源", "消息"])
+        self.table.setAccessibleName("运行日志表")
         self.table.verticalHeader().setVisible(False)
         self.table.setShowGrid(False)
         self.table.setEditTriggers(QAbstractItemView.NoEditTriggers)
