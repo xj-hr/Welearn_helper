@@ -17,6 +17,7 @@ from ..cancel import CancelToken, PauseGate, wait_at_boundary_blocking
 from ..config import RangeParam, TaskConfig
 from ..course import Chapter, CourseMeta, list_chapters, list_courses, list_units, load_meta
 from ..errors import (
+    AuthError,
     CancelledError,
     ConfigError,
     PlatformChangedError,
@@ -277,7 +278,12 @@ def run_accuracy(
                 crate = _pick_accuracy(config.accuracy, rng)
                 try:
                     way1_ok, way2_ok = _submit_chapter(http, meta, chapter, crate, emit, cancel)
-                except (CancelledError, SecurityCheckError):
+                except (
+                    AuthError,
+                    CancelledError,
+                    PlatformChangedError,
+                    SecurityCheckError,
+                ):
                     raise
                 except Exception as exc:
                     emit(

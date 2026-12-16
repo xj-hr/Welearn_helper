@@ -14,7 +14,7 @@ from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
-from .settings import default_config_dir
+from .settings import _reject_json_constant, default_config_dir
 
 CACHE_VERSION = 1
 MAX_AGE_DAYS = 7
@@ -23,7 +23,7 @@ MAX_AGE_DAYS = 7
 def _to_int(value: Any, default: int = 0) -> int:
     try:
         return int(value)
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, OverflowError):
         return default
 
 
@@ -82,7 +82,10 @@ class CourseCache:
         if not name:
             return None
         try:
-            payload = json.loads(self._path(name).read_text(encoding="utf-8"))
+            payload = json.loads(
+                self._path(name).read_text(encoding="utf-8"),
+                parse_constant=_reject_json_constant,
+            )
         except (OSError, ValueError):
             return None
         if not isinstance(payload, dict) or payload.get("version") != CACHE_VERSION:

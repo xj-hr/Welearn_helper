@@ -1,5 +1,6 @@
 import json
 import tempfile
+import threading
 import unittest
 from pathlib import Path
 
@@ -164,6 +165,56 @@ class HistoryTest(unittest.TestCase):
 
     def test_default_path_is_under_app_dir(self):
         self.assertEqual(default_history_path().name, "history.json")
+
+    def test_stale_instance_merges_before_write(self):
+        runner_store = HistoryStore(self.path)
+        config_store = HistoryStore(self.path)
+        config_store.remember_selection("u", "295", 1, "time", ["9001"], False)
+
+        runner_store.remember_result("u", "295", 1, "time", ["9001"], 1, 0)
+
+        record = HistoryStore(self.path).get("u", "295", 1, "time")
+        self.assertEqual(record.executed_ids, ["9001"])
+        self.assertEqual(record.selected_ids, ["9001"])
+        self.assertTrue(record.selection_saved)
+        self.assertFalse(record.skip_completed)
+        self.assertTrue(record.has_run)
+
+    def test_concurrent_stores_keep_all_accounts(self):
+        stores = [HistoryStore(self.path) for _ in range(8)]
+
+        def worker(index):
+            stores[index].remember_selection(
+                "user%d" % index, "295", 1, "time", ["chapter%d" % index], True
+            )
+
+        threads = [
+            threading.Thread(target=worker, args=(index,)) for index in range(8)
+        ]
+        for thread in threads:
+            thread.start()
+        for thread in threads:
+            thread.join()
+
+        payload = json.loads(self.path.read_text(encoding="utf-8"))
+        self.assertEqual(
+            set(payload["accounts"]), {"user%d" % index for index in range(8)}
+        )
+
+    def test_nonfinite_json_is_backed_up(self):
+        self.path.write_text(
+            '{"version": 1, "accounts": {"u": {"295:1:time": '
+            '{"succeeded": Infinity}}}}',
+            encoding="utf-8",
+        )
+
+        store = HistoryStore(self.path)
+
+        self.assertIsNone(store.get("u", "295", 1, "time"))
+        self.assertFalse(self.path.exists())
+        self.assertEqual(
+            len(list(Path(self.tmp.name).glob("history.json.corrupt-*.bak"))), 1
+        )
 
 
 if __name__ == "__main__":

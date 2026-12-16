@@ -73,6 +73,17 @@ class CourseCacheTest(unittest.TestCase):
         self.assertIsNotNone(loaded)
         self.assertEqual(loaded[0], [{"id": "2", "name": "课程2", "percent": 0}])
 
+    def test_nonfinite_cache_payload_is_ignored(self):
+        self.cache.save("a", [{"id": "1", "name": "A", "percent": 1}])
+        path = next(Path(self.tmp.name).glob("courses-*.json"))
+        path.write_text(
+            '{"version": 1, "saved_at": "2099-01-01T00:00:00", '
+            '"courses": [{"id": "1", "name": "A", "percent": Infinity}]}',
+            encoding="utf-8",
+        )
+
+        self.assertIsNone(self.cache.load("a"))
+
 
 if __name__ == "__main__":
     unittest.main()

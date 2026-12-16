@@ -28,7 +28,14 @@ from .events import (
     LogEvent,
     noop_sink,
 )
-from .http import LOGIN_URL, PRELOGIN_URL, REDIRECT_STATUS, HttpClient, generate_cipher_text
+from .http import (
+    LOGIN_URL,
+    PRELOGIN_URL,
+    REDIRECT_STATUS,
+    RETRYABLE_STATUS_CODES,
+    HttpClient,
+    generate_cipher_text,
+)
 
 CLOCK_SKEW_LIMIT_SECONDS = 300
 
@@ -109,6 +116,12 @@ class WelearnSession:
         code_retries = 0
         while True:
             response = self._http.get(PRELOGIN_URL)
+            status = getattr(response, "status_code", 200)
+            if status in RETRYABLE_STATUS_CODES:
+                raise NetworkError(
+                    "预登录接口暂时不可用（HTTP %s）" % status,
+                    retryable=True,
+                )
             self._clock_skew_seconds = self._server_clock_skew(response)
             if abs(self._clock_skew_seconds) >= CLOCK_SKEW_LIMIT_SECONDS:
                 self._log(
@@ -121,7 +134,8 @@ class WelearnSession:
                 raise PlatformChangedError("预登录未返回跳转地址")
 
             params = {}
-            for part in location.split("&"):
+            query = location.split("?", 1)[1] if "?" in location else location
+            for part in query.split("&"):
                 key, _, value = part.partition("=")
                 if value:
                     params.setdefault(key, value)
@@ -153,6 +167,12 @@ class WelearnSession:
                     "ts": str(timestamp),
                 }
                 response = self._http.post(LOGIN_URL, data=form_data)
+                status = getattr(response, "status_code", 200)
+                if status in RETRYABLE_STATUS_CODES:
+                    raise NetworkError(
+                        "登录接口暂时不可用（HTTP %s）" % status,
+                        retryable=True,
+                    )
 
                 try:
                     payload = response.json()

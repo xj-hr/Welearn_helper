@@ -5,7 +5,7 @@ import unittest
 from core import platform
 from core.config import RangeParam, TaskConfig, TaskMode
 from core.course import CourseMeta
-from core.errors import CancelledError, ConfigError, SecurityCheckError
+from core.errors import AuthError, CancelledError, ConfigError, SecurityCheckError
 from core.events import (
     LIFECYCLE_CANCELLED,
     LIFECYCLE_COMPLETED,
@@ -479,6 +479,31 @@ class RunDurationTest(unittest.TestCase):
         self.assertIn(LIFECYCLE_PAUSING, kinds)
         self.assertIn(LIFECYCLE_PAUSED, kinds)
         self.assertGreaterEqual(kinds.count(LIFECYCLE_RUNNING), 2)
+
+    def test_auth_error_during_reauth_is_not_swallowed(self):
+        def reauth():
+            raise AuthError("账号或密码错误")
+
+        http = HttpClient(
+            RecordingHttp(
+                [
+                    FakeResponse(payload=units_payload(1)),
+                    FakeResponse(payload=chapters_payload(["A"])),
+                    FakeResponse(text='<form action="/idsvr/account/login"></form>'),
+                ]
+            ),
+            reauth=reauth,
+        )
+
+        with self.assertRaises(AuthError):
+            asyncio.run(
+                run_duration(http, META, make_config(), self.events, sleep=fast_sleep)
+            )
+
+        self.assertEqual(actions(http), ["getscoinfo_v7"])
+        kinds = _lifecycle_kinds(self.events)
+        self.assertNotIn(LIFECYCLE_COMPLETED, kinds)
+        self.assertNotIn(LIFECYCLE_FAILED, kinds)
 
 
 class RandomDurationTest(unittest.TestCase):

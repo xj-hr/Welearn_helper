@@ -77,26 +77,13 @@ def _response_diagnostics(response: Any) -> str:
     )
 
 
-def _json(response: Any, action: str) -> Dict[str, Any]:
-    try:
-        payload = response.json()
-    except Exception as exc:
-        raise PlatformChangedError(
-            "%s 响应不是有效 JSON（%s）" % (action, _response_diagnostics(response))
-        ) from exc
-    if not isinstance(payload, dict):
-        raise PlatformChangedError(
-            "%s 响应结构变化（%s）" % (action, _response_diagnostics(response))
-        )
-    return payload
-
-
 def list_courses(http: HttpClient) -> List[Course]:
-    response = http.get(
+    response, payload = http.get_json(
         platform.COURSE_LIST_URL + "?action=" + platform.ACTION_COURSE_LIST,
+        "课程列表",
+        _response_diagnostics,
         headers={"Referer": platform.INDEX_REFERER},
     )
-    payload = _json(response, "课程列表")
     clist = payload.get(platform.FIELD_COURSE_LIST)
     if not isinstance(clist, list):
         raise PlatformChangedError(
@@ -136,8 +123,10 @@ def load_meta(http: HttpClient, course_id: str) -> CourseMeta:
 
 
 def list_units(http: HttpClient, meta: CourseMeta) -> List[Unit]:
-    response = http.get(
+    response, payload = http.get_json(
         platform.STUDY_STAT_URL,
+        "单元列表",
+        _response_diagnostics,
         params={
             "action": platform.ACTION_UNIT_LIST,
             "cid": meta.cid,
@@ -145,7 +134,6 @@ def list_units(http: HttpClient, meta: CourseMeta) -> List[Unit]:
         },
         headers={"Referer": platform.COURSE_INFO_REFERER},
     )
-    payload = _json(response, "单元列表")
     info = payload.get(platform.FIELD_UNIT_LIST)
     if not isinstance(info, list):
         raise PlatformChangedError("单元列表响应缺少 info")
@@ -163,9 +151,18 @@ def list_units(http: HttpClient, meta: CourseMeta) -> List[Unit]:
     return units
 
 
+def _check_chapter_platform_error(response: Any) -> None:
+    text = getattr(response, "text", "") or ""
+    if any(marker in text for marker in platform.TEXT_PLATFORM_ERROR_MARKERS):
+        raise PlatformChangedError("单元章节获取失败")
+
+
 def list_chapters(http: HttpClient, meta: CourseMeta, unit_index: int) -> List[Chapter]:
-    response = http.get(
+    response, payload = http.get_json(
         platform.STUDY_STAT_URL,
+        "章节列表",
+        _response_diagnostics,
+        precheck=_check_chapter_platform_error,
         params={
             "action": platform.ACTION_CHAPTER_LIST,
             "cid": meta.cid,
@@ -177,10 +174,6 @@ def list_chapters(http: HttpClient, meta: CourseMeta, unit_index: int) -> List[C
             "Referer": platform.COURSE_INFO_REFERER + "?cid=" + meta.cid
         },
     )
-    if any(marker in response.text for marker in platform.TEXT_PLATFORM_ERROR_MARKERS):
-        raise PlatformChangedError("单元章节获取失败")
-
-    payload = _json(response, "章节列表")
     info = payload.get(platform.FIELD_UNIT_LIST)
     if not isinstance(info, list):
         raise PlatformChangedError("章节列表响应缺少 info")

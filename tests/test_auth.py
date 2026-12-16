@@ -224,6 +224,64 @@ class LoginTest(unittest.TestCase):
             session.login("u123", "p123")
         self.assertEqual(len(http.raw.calls), 1)
 
+    def test_prelogin_first_param_challenge_and_state(self):
+        location = (
+            "https://sso.sflep.com/idsvr/connect/authorize"
+            "?code_challenge=CHALLENGE&state=STATE&client_id=welearn_web"
+        )
+        session, http, _ = build_session(
+            [
+                FakeResponse(headers={"Location": location}),
+                FakeResponse(payload={"code": 0, "data": "/next"}),
+                FakeResponse(status_code=200),
+            ]
+        )
+
+        session.login("u123", "p123")
+
+        form = http.raw.calls[1]["data"]
+        self.assertIn("code_challenge=CHALLENGE", form["rturl"])
+        self.assertIn("state=STATE", form["rturl"])
+
+    def test_login_retries_after_http_503(self):
+        session, http, events = build_session(
+            [
+                FakeResponse(headers={"Location": LOCATION}),
+                FakeResponse(status_code=503, text="<html>maintenance</html>"),
+                FakeResponse(headers={"Location": LOCATION}),
+                FakeResponse(payload={"code": 0, "data": "/next"}),
+                FakeResponse(status_code=200),
+            ]
+        )
+
+        session.login("u123", "p123")
+
+        calls = http.raw.calls
+        self.assertEqual(len(calls), 5)
+        self.assertEqual(
+            [call["method"] for call in calls].count("POST"), 2
+        )
+        self.assertTrue(
+            any("网络异常" in event.message for event in events.events)
+        )
+
+    def test_prelogin_retries_after_http_503(self):
+        session, http, _ = build_session(
+            [
+                FakeResponse(status_code=503, text="<html>maintenance</html>"),
+                FakeResponse(headers={"Location": LOCATION}),
+                FakeResponse(payload={"code": 0, "data": "/next"}),
+                FakeResponse(status_code=200),
+            ]
+        )
+
+        session.login("u123", "p123")
+
+        calls = http.raw.calls
+        self.assertEqual(len(calls), 4)
+        self.assertEqual(calls[0]["url"], PRELOGIN_URL)
+        self.assertEqual(calls[1]["url"], PRELOGIN_URL)
+
     def test_prelogin_callback_means_already_logged_in(self):
         session, http, events = build_session(
             [

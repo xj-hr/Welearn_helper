@@ -58,7 +58,7 @@ ERROR_CODES = {
 def _to_int(value, default: int = 0) -> int:
     try:
         return int(value)
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, OverflowError):
         return default
 
 

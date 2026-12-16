@@ -4,6 +4,7 @@ import unittest
 
 from core.config import RangeParam, TaskConfig, TaskMode
 from core.errors import (
+    AuthError,
     CancelledError,
     ConfigError,
     PlatformChangedError,
@@ -12,6 +13,7 @@ from core.errors import (
 from core.events import (
     LIFECYCLE_CANCELLED,
     LIFECYCLE_COMPLETED,
+    LIFECYCLE_FAILED,
     LIFECYCLE_PAUSED,
     LIFECYCLE_PAUSING,
     LIFECYCLE_RUNNING,
@@ -430,6 +432,60 @@ class AccuracyRunTest(unittest.TestCase):
             event for event in self.events.events if isinstance(event, SummaryEvent)
         ]
         self.assertTrue(summaries)
+
+    def test_auth_error_during_reauth_is_not_swallowed(self):
+        responses = base_responses([chapter("9001", "A")]) + [
+            FakeResponse(text='<form action="/idsvr/account/login"></form>')
+        ]
+
+        def reauth():
+            raise AuthError("账号或密码错误")
+
+        http = HttpClient(RecordingHttp(responses), reauth=reauth)
+        with self.assertRaises(AuthError):
+            run_accuracy(http, make_config(), self.events)
+
+        self.assertEqual(post_actions(http), ["startsco160928"])
+        kinds = [
+            event.kind
+            for event in self.events.events
+            if isinstance(event, LifecycleEvent)
+        ]
+        self.assertNotIn(LIFECYCLE_COMPLETED, kinds)
+        self.assertNotIn(LIFECYCLE_FAILED, kinds)
+
+    def test_request_targets_and_meta_sequence(self):
+        responses = base_responses([chapter("9001", "A")]) + [
+            FakeResponse(text=""),
+            FakeResponse(text='{"ret":0}'),
+            FakeResponse(text='{"ret":0}'),
+        ]
+        http = HttpClient(RecordingHttp(responses))
+
+        run_accuracy(http, make_config(), self.events)
+
+        gets = [
+            call["url"].split("sflep.com")[-1]
+            for call in http.raw.calls
+            if call["method"] == "GET"
+        ]
+        self.assertEqual(
+            gets,
+            [
+                "/ajax/authCourse.aspx?action=gmc",
+                "/2019/student/course_info.aspx?cid=295",
+                "/student/course_info.aspx?cid=295",
+                "/ajax/StudyStat.aspx",
+                "/ajax/StudyStat.aspx",
+            ],
+        )
+        for call in http.raw.calls:
+            if call["method"] == "POST":
+                self.assertTrue(
+                    call["headers"]["Referer"].startswith(
+                        "https://welearn.sflep.com/student/StudyCourse.aspx?"
+                    )
+                )
 
 
 def _expected_body(crate):

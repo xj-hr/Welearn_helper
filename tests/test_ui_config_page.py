@@ -9,7 +9,7 @@ if HAS_QT:
 
     from app.core.contract import TaskMode
     from app.core.store import TaskStore
-    from app.pages.config_page import ConfigPage
+    from app.pages.config_page import ConfigPage, _to_int
 
 COURSES = [
     {"id": "295", "name": "全新版大学英语视听说教程3", "percent": 25},
@@ -491,6 +491,9 @@ class ConfigPageTest(unittest.TestCase):
         self.page.set_courses([{"id": "1", "name": "课程", "percent": "bad"}])
         self.assertTrue(self.page.refresh_button.isEnabled())
         self.assertIn("完成度 0%", self.page.course_combo.itemText(0))
+
+    def test_to_int_handles_overflow(self):
+        self.assertEqual(_to_int(float("inf"), 7), 7)
 
     def test_prep_error_uses_friendly_message(self):
         self.page.set_prep_error("NETWORK_ERROR", "GET https://example 失败")

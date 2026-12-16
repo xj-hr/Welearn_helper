@@ -9,19 +9,84 @@
 
 from __future__ import annotations
 
+import contextlib
 import json
 import os
 import tempfile
+import threading
 from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, Iterator, List, Optional
 
-from .settings import backup_corrupt_file, default_config_dir
+try:
+    import fcntl
+except ImportError:  # pragma: no cover - Windows
+    fcntl = None
+
+try:
+    import msvcrt
+except ImportError:  # pragma: no cover - POSIX
+    msvcrt = None
+
+from .settings import _reject_json_constant, backup_corrupt_file, default_config_dir
 
 HISTORY_FILENAME = "history.json"
 MAX_RECORDS_PER_ACCOUNT = 200
 MAX_IDS_PER_RECORD = 5000
+
+_LOCKS: Dict[str, threading.RLock] = {}
+_LOCKS_GUARD = threading.Lock()
+
+
+def _path_lock(path: Path) -> threading.RLock:
+    key = str(Path(path).resolve())
+    with _LOCKS_GUARD:
+        lock = _LOCKS.get(key)
+        if lock is None:
+            lock = threading.RLock()
+            _LOCKS[key] = lock
+        return lock
+
+
+@contextlib.contextmanager
+def _file_lock(path: Path) -> Iterator[None]:
+    """跨进程写锁；平台不支持或目录不可写时退化为进程内锁。"""
+    descriptor = None
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        lock_path = path.with_name(path.name + ".lock")
+        descriptor = os.open(str(lock_path), os.O_RDWR | os.O_CREAT, 0o600)
+        if fcntl is not None:
+            fcntl.flock(descriptor, fcntl.LOCK_EX)
+        elif msvcrt is not None:  # pragma: no cover - Windows
+            if os.fstat(descriptor).st_size == 0:
+                os.write(descriptor, b"\0")
+            os.lseek(descriptor, 0, os.SEEK_SET)
+            msvcrt.locking(descriptor, msvcrt.LK_LOCK, 1)
+    except OSError:
+        if descriptor is not None:
+            try:
+                os.close(descriptor)
+            except OSError:
+                pass
+            descriptor = None
+    try:
+        yield
+    finally:
+        if descriptor is not None:
+            try:
+                if fcntl is not None:
+                    fcntl.flock(descriptor, fcntl.LOCK_UN)
+                elif msvcrt is not None:  # pragma: no cover - Windows
+                    os.lseek(descriptor, 0, os.SEEK_SET)
+                    msvcrt.locking(descriptor, msvcrt.LK_UNLCK, 1)
+            except OSError:
+                pass
+            try:
+                os.close(descriptor)
+            except OSError:
+                pass
 
 
 def default_history_path() -> Path:
@@ -71,7 +136,7 @@ def _record_from_dict(raw: Any) -> Optional[TaskRecord]:
     try:
         succeeded = max(0, int(raw.get("succeeded") or 0))
         failed = max(0, int(raw.get("failed") or 0))
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, OverflowError):
         succeeded, failed = 0, 0
     return TaskRecord(
         executed_ids=_clean_ids(raw.get("executed_ids")),
@@ -94,7 +159,7 @@ def _load(path: Path) -> History:
         backup_corrupt_file(path, "执行记录")
         return History()
     try:
-        payload = json.loads(text)
+        payload = json.loads(text, parse_constant=_reject_json_constant)
     except ValueError:
         backup_corrupt_file(path, "执行记录")
         return History()
@@ -168,7 +233,16 @@ class HistoryStore:
 
     def reload(self) -> None:
         """其他进程或执行器写入后重新读取。"""
-        self.history = _load(self.path)
+        with _path_lock(self.path):
+            self.history = _load(self.path)
+
+    @contextlib.contextmanager
+    def _locked_history(self) -> Iterator[None]:
+        """写前重新读取并在进程内/跨进程锁内合并保存，避免旧快照覆盖。"""
+        with _path_lock(self.path):
+            with _file_lock(self.path):
+                self.history = _load(self.path)
+                yield
 
     def get(
         self, username: str, course_id: str, unit_index: int, mode: str
@@ -193,12 +267,13 @@ class HistoryStore:
         name = (username or "").strip()
         if not name or not str(course_id):
             return None
-        record = self._ensure(name, course_id, unit_index, mode)
-        record.selected_ids = _clean_ids(list(selected_ids))
-        record.selection_saved = True
-        record.skip_completed = bool(skip_completed)
-        self._touch(name, record)
-        return record
+        with self._locked_history():
+            record = self._ensure(name, course_id, unit_index, mode)
+            record.selected_ids = _clean_ids(list(selected_ids))
+            record.selection_saved = True
+            record.skip_completed = bool(skip_completed)
+            self._touch(name, record)
+            return record
 
     def remember_result(
         self,
@@ -213,17 +288,18 @@ class HistoryStore:
         name = (username or "").strip()
         if not name or not str(course_id):
             return None
-        record = self._ensure(name, course_id, unit_index, mode)
-        merged = list(record.executed_ids)
-        for chapter_id in _clean_ids(list(executed_ids)):
-            if chapter_id not in merged:
-                merged.append(chapter_id)
-        record.executed_ids = merged[:MAX_IDS_PER_RECORD]
-        record.succeeded = max(0, int(succeeded))
-        record.failed = max(0, int(failed))
-        record.has_run = True
-        self._touch(name, record)
-        return record
+        with self._locked_history():
+            record = self._ensure(name, course_id, unit_index, mode)
+            merged = list(record.executed_ids)
+            for chapter_id in _clean_ids(list(executed_ids)):
+                if chapter_id not in merged:
+                    merged.append(chapter_id)
+            record.executed_ids = merged[:MAX_IDS_PER_RECORD]
+            record.succeeded = max(0, int(succeeded))
+            record.failed = max(0, int(failed))
+            record.has_run = True
+            self._touch(name, record)
+            return record
 
     def _ensure(
         self, username: str, course_id: str, unit_index: int, mode: str

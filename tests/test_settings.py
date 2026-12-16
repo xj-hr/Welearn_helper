@@ -120,6 +120,38 @@ class SettingsRoundTripTest(unittest.TestCase):
             settings.remember_username("user%02d" % index)
         self.assertEqual(len(settings.usernames), 10)
 
+    def test_nonfinite_json_is_backed_up(self):
+        self.path.write_text(
+            '{"last_unit_index": Infinity, "accuracy": {"fixed": Infinity}}',
+            encoding="utf-8",
+        )
+
+        loaded = load_settings(self.path)
+
+        self.assertEqual(loaded, AppSettings())
+        self.assertFalse(self.path.exists())
+        self.assertEqual(
+            len(list(Path(self.tmp.name).glob("settings.json.corrupt-*.bak"))), 1
+        )
+
+    def test_invalid_numeric_values_use_defaults(self):
+        self.path.write_text(
+            json.dumps(
+                {
+                    "last_unit_index": "not-int",
+                    "accuracy": {"fixed": "bad", "min": None, "max": "bad"},
+                }
+            ),
+            encoding="utf-8",
+        )
+
+        loaded = load_settings(self.path)
+
+        self.assertEqual(loaded.last_unit_index, 0)
+        self.assertEqual(loaded.accuracy.fixed, 100)
+        self.assertEqual(loaded.accuracy.minimum, 70)
+        self.assertEqual(loaded.accuracy.maximum, 100)
+
 
 class ConfigDirWriteTest(unittest.TestCase):
     def test_temp_dir_is_writable(self):

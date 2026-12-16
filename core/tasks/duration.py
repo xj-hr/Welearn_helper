@@ -17,7 +17,14 @@ from .. import platform
 from ..cancel import CancelToken, PauseGate, sleep_cancellable, wait_at_boundary
 from ..config import RangeParam, TaskConfig
 from ..course import Chapter, CourseMeta, list_chapters, list_units
-from ..errors import CancelledError, ConfigError, SecurityCheckError, WelearnError
+from ..errors import (
+    AuthError,
+    CancelledError,
+    ConfigError,
+    PlatformChangedError,
+    SecurityCheckError,
+    WelearnError,
+)
 from ..events import (
     CHAPTER_CANCELLED,
     CHAPTER_FAILED,
@@ -326,6 +333,8 @@ async def run_duration(
                         chapter_id=chapter.id,
                     )
                 )
+                raise
+            except (AuthError, PlatformChangedError):
                 raise
             except Exception as exc:
                 emit(

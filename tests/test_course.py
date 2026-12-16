@@ -48,6 +48,37 @@ class CourseListTest(unittest.TestCase):
         self.assertIn("status=200", message)
         self.assertIn("keys=", message)
 
+    def test_invalid_json_retries_then_succeeds(self):
+        http = HttpClient(
+            RecordingHttp(
+                [
+                    FakeResponse(status_code=200, text="<html>maintenance</html>"),
+                    FakeResponse(payload={"clist": []}),
+                ]
+            ),
+            retry_attempts=1,
+            retry_delay=0,
+        )
+
+        self.assertEqual(list_courses(http), [])
+        self.assertEqual(len(http.raw.calls), 2)
+
+    def test_invalid_json_retry_exhausted(self):
+        http = HttpClient(
+            RecordingHttp(
+                [
+                    FakeResponse(text='{"clist": ['),
+                    FakeResponse(text='{"clist": ['),
+                ]
+            ),
+            retry_attempts=1,
+            retry_delay=0,
+        )
+
+        with self.assertRaises(PlatformChangedError):
+            list_courses(http)
+        self.assertEqual(len(http.raw.calls), 2)
+
 
 class CourseMetaTest(unittest.TestCase):
     def test_load_meta_sequence(self):

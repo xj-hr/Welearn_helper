@@ -21,6 +21,11 @@ SETTINGS_FILENAME = "settings.json"
 MAX_USERNAMES = 10
 
 
+def _reject_json_constant(value: str) -> None:
+    """拒绝 NaN/Infinity 等非标准 JSON 数值，按损坏文件处理。"""
+    raise ValueError("非法 JSON 数值：%s" % value)
+
+
 def default_config_dir() -> Path:
     appdata = os.environ.get("APPDATA")
     if os.name == "nt" and appdata:
@@ -126,7 +131,7 @@ def _range_from_dict(raw: Any, default: RangeParam) -> RangeParam:
     def to_int(key: str, fallback: int) -> int:
         try:
             return int(raw.get(key, fallback))
-        except (TypeError, ValueError):
+        except (TypeError, ValueError, OverflowError):
             return fallback
 
     return RangeParam(
@@ -163,7 +168,7 @@ def _from_dict(raw: Any) -> AppSettings:
     settings.last_course_id = str(raw.get("last_course_id") or "").strip()
     try:
         settings.last_unit_index = max(0, int(raw.get("last_unit_index") or 0))
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, OverflowError):
         settings.last_unit_index = 0
 
     settings.accuracy = _range_from_dict(raw.get("accuracy"), settings.accuracy)
@@ -181,7 +186,7 @@ def load_settings(path: Optional[Path] = None) -> AppSettings:
         backup_corrupt_file(target, "配置")
         return AppSettings()
     try:
-        raw = json.loads(text)
+        raw = json.loads(text, parse_constant=_reject_json_constant)
     except ValueError:
         backup_corrupt_file(target, "配置")
         return AppSettings()

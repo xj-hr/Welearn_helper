@@ -112,6 +112,47 @@ class HttpClientRetryTest(unittest.TestCase):
 
         self.assertEqual(raw.calls[0]["url"], "https://target")
 
+    def test_get_retries_transient_status_then_succeeds(self):
+        raw = RecordingHttp(
+            [
+                FakeResponse(status_code=503, text="<html>503</html>"),
+                FakeResponse(status_code=200, text="ok"),
+            ]
+        )
+        http = HttpClient(raw, retry_attempts=1, retry_delay=0)
+
+        response = http.get("https://x")
+
+        self.assertEqual(response.text, "ok")
+        self.assertEqual(len(raw.calls), 2)
+
+    def test_get_retries_429_then_exhausts(self):
+        raw = RecordingHttp(
+            [
+                FakeResponse(status_code=429, text="<html>429</html>"),
+                FakeResponse(status_code=429, text="<html>429</html>"),
+            ]
+        )
+        http = HttpClient(raw, retry_attempts=1, retry_delay=0)
+
+        with self.assertRaises(NetworkError):
+            http.get("https://x")
+        self.assertEqual(len(raw.calls), 2)
+
+    def test_post_does_not_retry_http_status(self):
+        raw = RecordingHttp(
+            [
+                FakeResponse(status_code=503, text="<html>503</html>"),
+                FakeResponse(status_code=200, text="ok"),
+            ]
+        )
+        http = HttpClient(raw, retry_attempts=2, retry_delay=0)
+
+        response = http.post("https://x", data={"a": "b"})
+
+        self.assertEqual(response.status_code, 503)
+        self.assertEqual(len(raw.calls), 1)
+
 
 class SessionRecoveryTest(unittest.TestCase):
     def test_reauth_on_login_page_then_retry(self):
@@ -169,7 +210,6 @@ class SessionRecoveryTest(unittest.TestCase):
         http = HttpClient(RecordingHttp([FakeResponse(text="ok")]), timeout=7.5)
         http.get("https://x")
         self.assertEqual(http.raw.calls[0]["timeout"], 7.5)
-
 
 if __name__ == "__main__":
     unittest.main()
