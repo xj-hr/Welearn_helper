@@ -7,6 +7,7 @@ from datetime import datetime
 from pathlib import Path
 
 from PySide6.QtCore import Qt, QTimer
+from PySide6.QtGui import QKeySequence, QShortcut
 from PySide6.QtWidgets import (
     QApplication,
     QButtonGroup,
@@ -97,8 +98,10 @@ class MainWindow(QMainWindow):
         self._queue_running = False
         self._queue_position = 0
         self._queue_total = 0
+        self._current_page = 0
 
         self._build()
+        self._install_shortcuts()
         self._connect()
         self._switch_page(0)
         self._apply_state(TaskState.IDLE)
@@ -226,6 +229,11 @@ class MainWindow(QMainWindow):
         self.status_badge = StatusBadge()
         actions.addWidget(self.status_badge)
 
+        self.back_to_config_button = QPushButton("返回配置")
+        self.back_to_config_button.setAccessibleName("返回任务配置")
+        self.back_to_config_button.setVisible(False)
+        actions.addWidget(self.back_to_config_button)
+
         self.start_button = QPushButton("开始任务")
         self.start_button.setObjectName("Primary")
         self.pause_button = QPushButton("暂停")
@@ -315,11 +323,14 @@ class MainWindow(QMainWindow):
         self.config_page.start_requested.connect(self._start_task)
         self.config_page.queue_start_requested.connect(self._start_queue)
         self.config_page.account_changed.connect(self._update_account)
+        self.config_page.log_requested.connect(lambda: self._switch_page(2))
         self.monitor_page.pause_requested.connect(self._pause_task)
         self.monitor_page.resume_requested.connect(self._resume_task)
         self.monitor_page.stop_requested.connect(self._stop_task)
         self.monitor_page.goto_config_requested.connect(lambda: self._switch_page(0))
+        self.monitor_page.goto_log_requested.connect(lambda: self._switch_page(2))
 
+        self.back_to_config_button.clicked.connect(lambda: self._switch_page(0))
         self.start_button.clicked.connect(self._start_task)
         self.pause_button.clicked.connect(self._pause_task)
         self.resume_button.clicked.connect(self._resume_task)
@@ -329,18 +340,38 @@ class MainWindow(QMainWindow):
 
     # ---- 导航与状态 ----
 
+    def _install_shortcuts(self) -> None:
+        self._page_shortcuts = []
+        for index in range(4):
+            shortcut = QShortcut(QKeySequence("Ctrl+%d" % (index + 1)), self)
+            shortcut.activated.connect(
+                lambda page=index: self._switch_page(page)
+            )
+            self._page_shortcuts.append(shortcut)
+        self._start_shortcut = QShortcut(QKeySequence("Ctrl+Return"), self)
+        self._start_shortcut.activated.connect(self._start_task)
+
     def _switch_page(self, index: int) -> None:
+        self._current_page = index
         self.stack.setCurrentIndex(index)
         self.page_title.setText(PAGE_TITLE_HTML[index])
         self.kicker.setText(PAGE_KICKERS[index])
         self.nav_buttons[index].setChecked(True)
+        self._apply_state(self.store.state)
 
     def _apply_state(self, state: TaskState) -> None:
         self.status_badge.set_state(state)
         self.config_page.set_editable(state in EDITABLE_STATES)
 
-        self.start_button.setVisible(state in STARTABLE_STATES or state is TaskState.STARTING)
-        self.start_button.setEnabled(state in STARTABLE_STATES)
+        on_task_page = self._current_page in (0, 1)
+        self.start_button.setVisible(
+            (state in STARTABLE_STATES or state is TaskState.STARTING)
+            and on_task_page
+        )
+        self.start_button.setEnabled(state in STARTABLE_STATES and on_task_page)
+        self.back_to_config_button.setVisible(
+            not on_task_page and state in STARTABLE_STATES
+        )
 
         self.pause_button.setVisible(state in (TaskState.RUNNING, TaskState.PAUSING))
         self.pause_button.setEnabled(state is TaskState.RUNNING)
@@ -455,6 +486,18 @@ class MainWindow(QMainWindow):
         if not self.client.isRunning():
             return
         if self.store.state is TaskState.STOPPING:
+            return
+        message = "将停止当前任务；已提交的章节不会回滚，未开始的章节不会提交。确定停止？"
+        if self._queue_running:
+            message += "\n队列中尚未执行的任务将被清空。"
+        answer = QMessageBox.question(
+            self,
+            "停止任务",
+            message,
+            QMessageBox.Yes | QMessageBox.No,
+            QMessageBox.No,
+        )
+        if answer != QMessageBox.Yes:
             return
         if self._queue_running:
             self._queue_running = False

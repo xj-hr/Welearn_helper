@@ -17,6 +17,7 @@ from PySide6.QtWidgets import (
     QLineEdit,
     QListWidget,
     QListWidgetItem,
+    QMessageBox,
     QPushButton,
     QRadioButton,
     QScrollArea,
@@ -27,7 +28,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from ..core.contract import RangeParam, TaskConfig, TaskMode, mask_username
+from ..core.contract import RangeParam, TaskConfig, TaskMode, TaskState, mask_username
 from ..core.path_actions import open_directory
 from ..core.store import TaskStore
 from ..theme import set_letter_spacing
@@ -110,6 +111,7 @@ class ConfigPage(QWidget):
     units_requested_tagged = Signal(str, int)
     chapters_requested = Signal(str, int)
     queue_start_requested = Signal()
+    log_requested = Signal()
     account_changed = Signal(str)
 
     def __init__(self, store: TaskStore, parent=None, settings_path=None) -> None:
@@ -142,6 +144,7 @@ class ConfigPage(QWidget):
         self._refresh_timer = QTimer(self)
         self._refresh_timer.setSingleShot(True)
         self._refresh_timer.timeout.connect(self._on_refresh_timeout)
+        self._scroll = None
         self._build()
         self._wire()
         self._apply_settings()
@@ -159,6 +162,7 @@ class ConfigPage(QWidget):
         scroll = QScrollArea()
         scroll.setWidgetResizable(True)
         root.addWidget(scroll, 1)
+        self._scroll = scroll
 
         container = QWidget()
         content = QVBoxLayout(container)
@@ -228,7 +232,15 @@ class ConfigPage(QWidget):
         grid.setColumnStretch(0, 1)
         grid.setColumnStretch(1, 1)
 
+        clear_row = QHBoxLayout()
+        clear_row.setSpacing(8)
+        clear_row.addStretch()
+        self.clear_password_button = QPushButton("清除密码")
+        self.clear_password_button.setAccessibleName("清除密码")
+        self.clear_password_button.setToolTip("仅清除当前输入的密码，不改变账号与任务配置")
+        clear_row.addWidget(self.clear_password_button)
         card.add_layout(grid)
+        card.add_layout(clear_row)
         return card
 
     def _build_mode_card(self) -> Card:
@@ -437,9 +449,8 @@ class ConfigPage(QWidget):
 
     def _build_summary_panel(self) -> QWidget:
         panel = QWidget()
-        panel.setFixedWidth(310)
         layout = QVBoxLayout(panel)
-        layout.setContentsMargins(0, 20, 28, 24)
+        layout.setContentsMargins(0, 20, 16, 24)
         layout.setSpacing(12)
 
         card = QFrame()
@@ -460,6 +471,26 @@ class ConfigPage(QWidget):
         self.summary_type = self._summary_row(body, "类型")
         self.summary_param = self._summary_row(body, "参数")
         self.summary_last = self._summary_row(body, "上次执行")
+
+        body.addSpacing(8)
+        self.next_step_label = QLabel("下一步：填写账号与密码，然后点击“刷新”加载课程。")
+        self.next_step_label.setObjectName("NextStep")
+        self.next_step_label.setWordWrap(True)
+        self.next_step_label.setAccessibleName("下一步提示")
+        body.addWidget(self.next_step_label)
+
+        error_actions = QHBoxLayout()
+        error_actions.setSpacing(8)
+        self.retry_error_button = QPushButton("重试")
+        self.retry_error_button.setAccessibleName("重试当前失败步骤")
+        self.retry_error_button.setVisible(False)
+        self.error_log_button = QPushButton("查看日志")
+        self.error_log_button.setAccessibleName("查看运行日志")
+        self.error_log_button.setVisible(False)
+        error_actions.addStretch()
+        error_actions.addWidget(self.retry_error_button)
+        error_actions.addWidget(self.error_log_button)
+        body.addLayout(error_actions)
 
         note = QLabel(
             "开始后配置将锁定。暂停在章节边界生效；正确率任务会在下一次请求前暂停。"
@@ -513,7 +544,14 @@ class ConfigPage(QWidget):
         buttons.addWidget(self.start_button)
         layout.addLayout(buttons)
         layout.addStretch()
-        return panel
+
+        scroll = QScrollArea()
+        scroll.setWidgetResizable(True)
+        scroll.setFixedWidth(310)
+        scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        scroll.setVerticalScrollBarPolicy(Qt.ScrollBarAsNeeded)
+        scroll.setWidget(panel)
+        return scroll
 
     def _summary_row(self, layout: QVBoxLayout, key: str) -> QLabel:
         row = QFrame()
@@ -560,7 +598,12 @@ class ConfigPage(QWidget):
         self.queue_add_button.clicked.connect(self._enqueue_current)
         self.queue_start_button.clicked.connect(self.queue_start_requested.emit)
         self.queue_remove_button.clicked.connect(self._remove_selected_queue)
-        self.queue_clear_button.clicked.connect(self.store.clear_queue)
+        self.queue_clear_button.clicked.connect(self._clear_queue_confirmed)
+        self.clear_password_button.clicked.connect(self._clear_password)
+        self.retry_error_button.clicked.connect(self._retry_current_error)
+        self.error_log_button.clicked.connect(
+            lambda _checked=False: self.log_requested.emit()
+        )
         self.store.queue_changed.connect(self._refresh_queue)
 
         self.accuracy_card.clicked.connect(self._on_mode_changed)
@@ -601,13 +644,51 @@ class ConfigPage(QWidget):
         self.log_button.clicked.connect(self._open_log_dir)
         self.advanced_toggle.toggled.connect(self._toggle_advanced)
         self.start_button.clicked.connect(self.start_requested.emit)
-        self.reset_button.clicked.connect(self.reset)
+        self.reset_button.clicked.connect(self._on_reset_clicked)
 
     # ---- 行为 ----
 
     def _toggle_password(self, visible: bool) -> None:
         self.password_edit.setEchoMode(QLineEdit.Normal if visible else QLineEdit.Password)
         self.show_password.setText("隐藏" if visible else "显示")
+
+    def _clear_password(self) -> None:
+        self.password_edit.clear()
+        self.show_password.setChecked(False)
+        self.password_edit.setFocus()
+
+    def _clear_queue_confirmed(self) -> None:
+        if not self.store.queue:
+            return
+        answer = QMessageBox.question(
+            self,
+            "清空队列",
+            "将移除队列中的 %d 个任务（不影响当前正在运行的任务）。确定清空？"
+            % len(self.store.queue),
+            QMessageBox.Yes | QMessageBox.No,
+            QMessageBox.No,
+        )
+        if answer == QMessageBox.Yes:
+            self.store.clear_queue()
+
+    def _on_reset_clicked(self) -> None:
+        answer = QMessageBox.question(
+            self,
+            "重置配置",
+            "将清空账号、密码、任务类型与参数并重新加载课程；本地执行记录与日志不会删除。确定重置？",
+            QMessageBox.Yes | QMessageBox.No,
+            QMessageBox.No,
+        )
+        if answer == QMessageBox.Yes:
+            self.reset()
+
+    def _retry_current_error(self) -> None:
+        if self._load_error:
+            self._refresh_courses()
+        elif self._unit_load_error:
+            self._request_units()
+        elif self._chapter_load_error:
+            self._request_chapters()
 
     def _toggle_advanced(self, checked: bool) -> None:
         self.advanced_panel.setVisible(checked)
@@ -799,6 +880,68 @@ class ConfigPage(QWidget):
         self.summary_type.setText(mode.label)
         self.summary_param.setText(self._param_text(mode))
         self.summary_last.setText(self._last_result_text())
+        self._update_next_step()
+
+    def _next_step_text(self) -> str:
+        if not self._editable:
+            return "任务进行中，配置已锁定；请在“运行监控”查看进度，或在顶部暂停/停止。"
+        if not self.username_edit.text().strip() or not self.password_edit.text():
+            return "下一步：填写账号与密码，然后点击“刷新”加载课程。"
+        if self._courses_loading:
+            return "下一步：等待课程加载完成…"
+        if self._load_error:
+            return "下一步：查看课程错误，修正后点击“重试”或“刷新”。"
+        if self.course_combo.currentData() is None:
+            return "下一步：点击“刷新”加载账号下的课程。"
+        if self._units_loading:
+            return "下一步：等待单元列表加载完成…"
+        if self._unit_load_error:
+            return "下一步：查看单元错误，修正后点击“重试”。"
+        if self._chapters_loading():
+            return "下一步：等待章节列表加载完成…"
+        if self._chapter_load_error:
+            return "下一步：查看章节错误，修正后点击“重试”。"
+        if self._chapters_loaded and self.chapter_list.count() == 0:
+            return "下一步：切换单元或点击“重新加载”章节。"
+        if not self.chapter_list.count():
+            return "下一步：选择单元并加载章节。"
+        if self._chapters_loaded and not self._selected_chapter_ids():
+            return "下一步：至少勾选一个可执行章节。"
+        if self._collect_errors():
+            return "下一步：修正标红的表单项后再开始任务。"
+        return "准备就绪：核对摘要后点击“开始任务”。"
+
+    def _update_next_step(self) -> None:
+        if not hasattr(self, "next_step_label"):
+            return
+        self.next_step_label.setText(self._next_step_text())
+        if hasattr(self, "running_hint"):
+            self.running_hint.setText(self._running_hint_text())
+        course_error = bool(self._load_error)
+        unit_error = bool(self._unit_load_error)
+        chapter_error = bool(self._chapter_load_error)
+        has_action = self._editable and (course_error or unit_error or chapter_error)
+        self.retry_error_button.setVisible(has_action)
+        self.error_log_button.setVisible(has_action)
+        if has_action:
+            if course_error:
+                self.retry_error_button.setText("重新刷新课程")
+            elif unit_error:
+                self.retry_error_button.setText("重新加载单元")
+            else:
+                self.retry_error_button.setText("重新加载章节")
+
+    def _running_hint_text(self) -> str:
+        state = getattr(self.store, "state", TaskState.IDLE)
+        if state is TaskState.STARTING:
+            return "正在启动任务，配置已锁定；如长时间无响应可点击顶部“停止”。"
+        if state is TaskState.PAUSING:
+            return "暂停中：当前章节结束后暂停，配置已锁定。"
+        if state is TaskState.PAUSED:
+            return "已暂停：可在“运行监控”继续或停止；已提交章节不会回滚。"
+        if state is TaskState.STOPPING:
+            return "停止中：正在等待当前请求结束；已提交章节不会回滚。"
+        return "任务运行中，配置已锁定；可在“运行监控”查看进度或暂停/停止。"
 
     def _param_text(self, mode: TaskMode) -> str:
         if mode is TaskMode.ACCURACY:
@@ -1469,6 +1612,14 @@ class ConfigPage(QWidget):
         self._mark_error(self.username_edit, "username" in errors)
         self._mark_error(self.password_edit, "password" in errors)
         self.start_button.setEnabled(self._editable and not errors)
+        reason = ""
+        if not self._editable:
+            reason = "任务进行中，配置已锁定"
+        elif errors:
+            reason = next(iter(errors.values()))
+        self.start_button.setToolTip(reason)
+        self.start_button.setAccessibleDescription(reason)
+        self._update_next_step()
 
     def _apply_param_enabled(self, *_) -> None:
         accuracy_fixed = self.accuracy_fixed_radio.isChecked()
@@ -1499,12 +1650,22 @@ class ConfigPage(QWidget):
         errors = self._collect_errors()
         if errors:
             if show_errors:
-                if "username" in errors:
-                    self.username_edit.setFocus()
-                elif "password" in errors:
-                    self.password_edit.setFocus()
-                elif "course" in errors:
-                    self.course_combo.setFocus()
+                targets = (
+                    ("username", self.username_edit),
+                    ("password", self.password_edit),
+                    ("course", self.course_combo),
+                    ("unit", self.unit_combo),
+                    ("chapters", self.chapter_list),
+                    ("param", self.param_stack),
+                )
+                for key, widget in targets:
+                    if key not in errors:
+                        continue
+                    if self._scroll is not None:
+                        self._scroll.ensureWidgetVisible(widget, 24, 24)
+                    if widget.focusPolicy() != Qt.NoFocus:
+                        widget.setFocus()
+                    break
             return None
 
         course_text = self.course_combo.currentText()
@@ -1565,6 +1726,7 @@ class ConfigPage(QWidget):
             self.duration_random_radio,
             self.advanced_toggle,
             self.notify_checkbox,
+            self.clear_password_button,
             self.reset_button,
             self.queue_add_button,
             self.queue_list,
@@ -1572,6 +1734,7 @@ class ConfigPage(QWidget):
         for widget in widgets:
             widget.setEnabled(editable)
         self.running_hint.setVisible(not editable)
+        self.running_hint.setText(self._running_hint_text())
         self._apply_param_enabled()
         self._sync_chapter_buttons()
         self._refresh_validation()

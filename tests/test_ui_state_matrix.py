@@ -6,6 +6,8 @@ from unittest.mock import patch
 from tests.qt_support import HAS_QT, ensure_app, flush_deferred_deletes
 
 if HAS_QT:
+    from PySide6.QtWidgets import QMessageBox
+
     from app.core.contract import TaskConfig, TaskMode, TaskState
     from app.main_window import MainWindow
 
@@ -111,6 +113,8 @@ class StateMatrixTest(unittest.TestCase):
             self.window.client, "request_resume", side_effect=lambda: calls.append("resume")
         ), patch.object(
             self.window.client, "request_stop", side_effect=lambda: calls.append("stop")
+        ), patch(
+            "app.main_window.QMessageBox.question", return_value=QMessageBox.Yes
         ):
             self._set_state(TaskState.PAUSED)
             self.window._pause_task()
@@ -126,6 +130,45 @@ class StateMatrixTest(unittest.TestCase):
             self.window._pause_task()
             self.window._stop_task()
             self.assertEqual(calls, ["resume", "pause", "stop"])
+
+    def test_stop_requires_confirmation(self):
+        calls = []
+        self._set_state(TaskState.RUNNING)
+        with patch.object(
+            self.window.client, "isRunning", return_value=True
+        ), patch.object(
+            self.window.client, "request_stop", side_effect=lambda: calls.append("stop")
+        ):
+            with patch(
+                "app.main_window.QMessageBox.question", return_value=QMessageBox.No
+            ):
+                self.window._stop_task()
+            self.assertEqual(calls, [])
+            self.assertIs(self.window.store.state, TaskState.RUNNING)
+
+            with patch(
+                "app.main_window.QMessageBox.question", return_value=QMessageBox.Yes
+            ):
+                self.window._stop_task()
+            self.assertEqual(calls, ["stop"])
+            self.assertIs(self.window.store.state, TaskState.STOPPING)
+
+    def test_queue_stop_confirmation_mentions_queue_clear(self):
+        self.window.store.enqueue(
+            TaskConfig(mode=TaskMode.TIME, username="u", course_id="295")
+        )
+        self.window._queue_running = True
+        self._set_state(TaskState.RUNNING)
+        with patch.object(
+            self.window.client, "isRunning", return_value=True
+        ), patch.object(self.window.client, "request_stop") as request_stop, patch(
+            "app.main_window.QMessageBox.question", return_value=QMessageBox.Yes
+        ) as question:
+            self.window._stop_task()
+        request_stop.assert_called_once()
+        self.assertIn("队列", question.call_args[0][2])
+        self.assertEqual(self.window.store.queue, [])
+        self.assertFalse(self.window._queue_running)
 
     def test_start_blocked_while_client_busy(self):
         with patch.object(

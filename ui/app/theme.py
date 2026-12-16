@@ -161,6 +161,22 @@ QLabel#SpineNote {
     padding-top: 10px;
 }
 
+QLabel#NextStep {
+    color: @accent@;
+    background-color: @bg_subtle@;
+    border-left: 3px solid @accent@;
+    padding: 6px 8px;
+    font-size: 12px;
+}
+
+QLabel#StateBanner {
+    color: @ink@;
+    background-color: @bg_subtle@;
+    border-left: 3px solid @accent@;
+    padding: 6px 10px;
+    font-size: 12px;
+}
+
 QLabel#FieldError {
     color: @accent@;
     font-size: 11px;

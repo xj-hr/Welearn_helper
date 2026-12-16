@@ -61,6 +61,7 @@ class MonitorPage(QWidget):
     resume_requested = Signal()
     stop_requested = Signal()
     goto_config_requested = Signal()
+    goto_log_requested = Signal()
 
     def __init__(self, store: TaskStore, parent=None) -> None:
         super().__init__(parent)
@@ -138,6 +139,12 @@ class MonitorPage(QWidget):
             stats.addWidget(card, 1)
         cards[-1].set_last(True)
         layout.addLayout(stats)
+
+        self.state_banner = QLabel("")
+        self.state_banner.setObjectName("StateBanner")
+        self.state_banner.setWordWrap(True)
+        self.state_banner.setAccessibleName("状态提示")
+        layout.addWidget(self.state_banner)
 
         layout.addWidget(self._build_info_card())
         layout.addWidget(self._build_chapters_card(), 1)
@@ -233,6 +240,24 @@ class MonitorPage(QWidget):
         self.error_list.setVisible(False)
         card.add_widget(self.error_empty)
         card.add_widget(self.error_list)
+        actions = QHBoxLayout()
+        actions.setSpacing(8)
+        actions.addStretch()
+        self.error_retry_button = QPushButton("返回配置重试")
+        self.error_retry_button.setAccessibleName("返回任务配置重试")
+        self.error_retry_button.clicked.connect(
+            lambda _checked=False: self.goto_config_requested.emit()
+        )
+        self.error_log_button = QPushButton("查看运行日志")
+        self.error_log_button.setAccessibleName("查看运行日志")
+        self.error_log_button.clicked.connect(
+            lambda _checked=False: self.goto_log_requested.emit()
+        )
+        actions.addWidget(self.error_retry_button)
+        actions.addWidget(self.error_log_button)
+        card.add_layout(actions)
+        self.error_retry_button.setVisible(False)
+        self.error_log_button.setVisible(False)
         return card
 
     def _build_footer(self) -> QHBoxLayout:
@@ -295,10 +320,40 @@ class MonitorPage(QWidget):
         self.status_stat.set_value(state.label, STATE_TONE[state])
         self.stack.setCurrentIndex(0 if state in (TaskState.IDLE, TaskState.READY) else 1)
         self._apply_buttons(state)
+        self._update_state_banner(state)
         if state is TaskState.RUNNING and self.store.started_at:
             self.info_start.setText(self.store.started_at.strftime("%Y-%m-%d %H:%M:%S"))
         if state in (TaskState.COMPLETED, TaskState.FAILED, TaskState.CANCELLED):
             self._tick(force=True)
+
+    def _counts_text(self) -> str:
+        chapters = self.store.chapters
+        succeeded = sum(1 for chapter in chapters if chapter.status == "success")
+        failed = sum(1 for chapter in chapters if chapter.status == "failed")
+        skipped = sum(1 for chapter in chapters if chapter.status == "skipped")
+        return "成功 %d · 失败 %d · 跳过 %d" % (succeeded, failed, skipped)
+
+    def _update_state_banner(self, state: TaskState) -> None:
+        if state is TaskState.STARTING:
+            text = "正在启动任务：正在登录并加载课程信息，请稍候；如长时间无响应可点击“停止”。"
+        elif state is TaskState.RUNNING:
+            text = "任务运行中：暂停会在当前章节或下一次请求边界生效；停止后已提交章节不会回滚。"
+        elif state is TaskState.PAUSING:
+            text = "暂停中：正在等待当前章节结束，尚未完全暂停。"
+        elif state is TaskState.PAUSED:
+            text = "已暂停：点击“继续”恢复任务，或点击“停止”结束任务。"
+        elif state is TaskState.STOPPING:
+            text = "停止中：正在等待当前请求结束；不会提交新的章节。"
+        elif state is TaskState.COMPLETED:
+            text = "任务完成：%s。可返回任务配置继续，或到运行日志查看记录。" % self._counts_text()
+        elif state is TaskState.FAILED:
+            text = "任务失败：%s。请查看错误摘要与运行日志后重试。" % self._counts_text()
+        elif state is TaskState.CANCELLED:
+            text = "任务已停止：%s。可返回任务配置重新开始。" % self._counts_text()
+        else:
+            text = ""
+        self.state_banner.setText(text)
+        self.state_banner.setVisible(bool(text))
 
     def _apply_buttons(self, state: TaskState) -> None:
         show_pause = state in (TaskState.RUNNING, TaskState.PAUSING)
@@ -344,6 +399,7 @@ class MonitorPage(QWidget):
         detail_item.setToolTip(record.detail)
         self._apply_failed_filter(row)
         self._update_result_stat()
+        self._update_state_banner(self.store.state)
 
     def _update_result_stat(self) -> None:
         succeeded = sum(1 for chapter in self.store.chapters if chapter.status == "success")
@@ -357,6 +413,8 @@ class MonitorPage(QWidget):
         self.error_list.clear()
         self.error_list.setVisible(False)
         self.error_empty.setVisible(True)
+        self.error_retry_button.setVisible(False)
+        self.error_log_button.setVisible(False)
         self.result_stat.set_value("0 / 0", "")
         self.info_way1.setText("0 / 0")
         self.info_way2.setText("0 / 0")
@@ -383,6 +441,9 @@ class MonitorPage(QWidget):
             self.error_list.addItem(name)
         self.error_list.setVisible(bool(summary.errors))
         self.error_empty.setVisible(not summary.errors)
+        self.error_retry_button.setVisible(bool(summary.errors))
+        self.error_log_button.setVisible(bool(summary.errors))
+        self._update_state_banner(self.store.state)
 
     def _apply_failed_filter(self, row: int) -> None:
         if not self.failed_only.isChecked():

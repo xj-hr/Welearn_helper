@@ -1,14 +1,15 @@
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 from tests.qt_support import HAS_QT, ensure_app, flush_deferred_deletes
 
 if HAS_QT:
     from PySide6.QtCore import Qt
-    from PySide6.QtWidgets import QLineEdit
+    from PySide6.QtWidgets import QLineEdit, QMessageBox
 
-    from app.core.contract import TaskMode
+    from app.core.contract import TaskMode, TaskState
     from app.core.store import TaskStore
     from app.pages.config_page import ConfigPage, _to_int
 
@@ -852,6 +853,133 @@ class ConfigPageTest(unittest.TestCase):
         }
         for widget, name in expected.items():
             self.assertEqual(widget.accessibleName(), name)
+
+    def test_next_step_guidance_and_disabled_reason(self):
+        self.assertIn("填写账号与密码", self.page.next_step_label.text())
+        self.assertFalse(self.page.start_button.isEnabled())
+        self.assertTrue(self.page.start_button.toolTip())
+
+        self.fill_account()
+        self.page.set_courses(COURSES)
+        self.assertIn("等待单元", self.page.next_step_label.text())
+        self.page.set_units(UNITS)
+        self.assertIn("等待章节", self.page.next_step_label.text())
+        self.complete_chapters()
+        self.assertIn("准备就绪", self.page.next_step_label.text())
+
+        self.page.password_edit.clear()
+        self.assertIn("填写账号与密码", self.page.next_step_label.text())
+
+        self.page.set_editable(False)
+        self.assertIn("配置已锁定", self.page.next_step_label.text())
+        self.assertIn("锁定", self.page.start_button.toolTip())
+
+    def test_build_config_scrolls_to_first_error(self):
+        self.fill_account()
+        self.load_target()
+        self.complete_chapters()
+        self.page.username_edit.clear()
+
+        with patch.object(self.page._scroll, "ensureWidgetVisible") as ensure:
+            self.assertIsNone(self.page.build_config(show_errors=True))
+        ensure.assert_called_once()
+        self.assertIs(ensure.call_args[0][0], self.page.username_edit)
+
+    def test_build_config_scrolls_to_chapter_error(self):
+        self.fill_account()
+        self.load_target()
+        self.complete_chapters()
+        self.page.chapter_list.clear()
+        with patch.object(self.page._scroll, "ensureWidgetVisible") as ensure:
+            self.assertIsNone(self.page.build_config(show_errors=True))
+        ensure.assert_called_once()
+        self.assertIs(ensure.call_args[0][0], self.page.chapter_list)
+
+    def test_queue_clear_requires_confirmation(self):
+        self.fill_account()
+        self.load_target()
+        self.complete_chapters()
+        self.page._enqueue_current()
+        self.assertEqual(len(self.store.queue), 1)
+
+        with patch.object(QMessageBox, "question", return_value=QMessageBox.No):
+            self.page._clear_queue_confirmed()
+        self.assertEqual(len(self.store.queue), 1)
+
+        with patch.object(QMessageBox, "question", return_value=QMessageBox.Yes):
+            self.page._clear_queue_confirmed()
+        self.assertEqual(self.store.queue, [])
+
+    def test_reset_requires_confirmation_and_clears_password(self):
+        self.fill_account()
+        self.page.password_edit.setText("secret")
+
+        with patch.object(QMessageBox, "question", return_value=QMessageBox.No):
+            self.page._on_reset_clicked()
+        self.assertEqual(self.page.username_edit.text(), "20230001")
+        self.assertEqual(self.page.password_edit.text(), "secret")
+
+        with patch.object(QMessageBox, "question", return_value=QMessageBox.Yes):
+            self.page._on_reset_clicked()
+        self.assertEqual(self.page.username_edit.text(), "")
+        self.assertEqual(self.page.password_edit.text(), "")
+
+    def test_clear_password_button(self):
+        self.fill_account()
+        self.page.show_password.setChecked(True)
+        self.assertEqual(self.page.password_edit.echoMode(), QLineEdit.Normal)
+
+        self.page.clear_password_button.click()
+
+        self.assertEqual(self.page.password_edit.text(), "")
+        self.assertEqual(self.page.password_edit.echoMode(), QLineEdit.Password)
+        self.assertFalse(self.page.show_password.isChecked())
+        self.assertEqual(self.page.show_password.text(), "显示")
+
+    def test_running_hint_follows_state(self):
+        expected = (
+            (TaskState.STARTING, "正在启动"),
+            (TaskState.RUNNING, "任务运行中"),
+            (TaskState.PAUSING, "当前章节结束后暂停"),
+            (TaskState.PAUSED, "已暂停"),
+            (TaskState.STOPPING, "等待当前请求结束"),
+        )
+        for state, text in expected:
+            with self.subTest(state=state.value):
+                self.store.state = state
+                self.page.set_editable(False)
+                self.assertIn(text, self.page.running_hint.text())
+
+    def test_error_actions_retry_and_log(self):
+        self.fill_account()
+        self.page.set_prep_error("NETWORK_ERROR", "GET https://example timed out")
+        self.assertTrue(self.page.retry_error_button.isVisibleTo(self.page))
+        self.assertTrue(self.page.error_log_button.isVisibleTo(self.page))
+        self.assertEqual(self.page.retry_error_button.text(), "重新刷新课程")
+
+        with patch.object(self.page, "_refresh_courses") as refresh:
+            self.page.retry_error_button.click()
+        refresh.assert_called_once()
+
+        log_requests = []
+        self.page.blockSignals(False)
+        self.page.log_requested.connect(lambda: log_requests.append(1))
+        self.page.error_log_button.click()
+        self.assertEqual(len(log_requests), 1)
+
+        self.load_target()
+        self.page.set_units_error("NETWORK_ERROR", "timed out")
+        self.assertEqual(self.page.retry_error_button.text(), "重新加载单元")
+        with patch.object(self.page, "_request_units") as retry_units:
+            self.page.retry_error_button.click()
+        retry_units.assert_called_once()
+
+        self.page.set_units(UNITS, course_id="295")
+        self.page.set_chapters_error("NETWORK_ERROR", "timed out")
+        self.assertEqual(self.page.retry_error_button.text(), "重新加载章节")
+        with patch.object(self.page, "_request_chapters") as retry_chapters:
+            self.page.retry_error_button.click()
+        retry_chapters.assert_called_once()
 
     def test_refresh_clears_chapters_while_loading(self):
         self.fill_account()

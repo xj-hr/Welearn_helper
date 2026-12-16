@@ -786,3 +786,42 @@ smoke=OK alive=True log=True version=True frozen=True
 ```
 
 结论：D55–D59 已确认修复；S1–S7 自动化检查通过；外部 UIA/DPI/用户测试待真机执行。
+
+### 阶段 3A 体验改造（UA-01、UA-03、UA-04、UA-05、UA-06、UA-07）
+
+| 项 | 内容 |
+|---|---|
+| 提交 | 工作区未提交（基线 `b9e3fb7` + 验收方案包文档 + 阶段 3A 改动） |
+| UA-01 首次引导 | 配置页摘要栏可垂直滚动并显示动态“下一步”引导；开始按钮禁用时 tooltip/accessibleDescription 显示原因；`build_config(show_errors=True)` 自动滚动并聚焦首个错误字段（用户名/密码/课程/单元/章节/参数） |
+| UA-03 危险确认 | 停止任务确认（含“已提交章节不回滚”，队列运行时说明队列清空）、清空队列确认、重置配置确认；取消不改变状态 |
+| UA-04 状态反馈 | 配置页 `running_hint` 按 STARTING/RUNNING/PAUSING/PAUSED/STOPPING 显示不同提示；监控页新增状态横幅，终态显示成功/失败/跳过计数与下一步建议 |
+| UA-05 错误恢复 | 配置页课程/单元/章节错误显示“重新刷新课程/重新加载单元/重新加载章节”与“查看日志”；监控页错误摘要显示“返回配置重试/查看运行日志”，分别切回配置页/日志页 |
+| UA-06 导航上下文 | 页头开始按钮仅在任务配置/运行监控页显示；日志/设置页可启动态显示“返回配置”；新增 `Ctrl+1..4` 切页、`Ctrl+Return` 开始快捷键 |
+| UA-07 凭据体验 | 账号卡新增“清除密码”按钮（仅清空密码并复位掩码/显示态）；重置配置需确认并说明不删除本地执行记录与日志 |
+| 新增用例 | 测试数 317 → 330（+13）：下一步引导与禁用原因、两处错误滚动聚焦、清空队列确认、重置确认、清除密码、运行提示随状态、错误重试/日志入口、停止/队列停止确认、页头页面上下文、快捷键、监控状态横幅与错误入口 |
+| 限制 | 确认框与快捷键仅 offscreen 自动化验证；真实 Windows 键盘/确认框交互与 UIA 读取待真机验收；阶段 3B 未开始 |
+
+确认证据（2026-12-16，WSL Python 3.12.3 + Windows PowerShell）：
+
+```text
+$ python3 -m compileall -q ui ui_sidecar.py core
+(exit 0)
+
+$ python3 -m unittest discover -s tests -t .
+Ran 330 tests in 6.338s
+OK (skipped=1)
+
+offscreen 1040x660：
+config1040 hmax=0 log_right=462 viewport=484
+nextstep geom 246 44 sizeHint 251 44 hfw 44
+card 284 369
+next_step: 下一步：填写账号与密码，然后点击“刷新”加载课程。
+
+根目录 exe 重建复验：
+root_exe size=54538559 FileVersion='0.4.0' ProductVersion='0.4.0'
+sha256=CB0C84F46106FFC6EE6A2FA26DBEE8AF1C1E607C5336C2C5E00FE1D87D546248
+archive_entries=3
+smoke=OK alive=True log=True version=True frozen=True
+```
+
+结论：阶段 3A（UA-01/03/04/05/06/07）已落地并完成自动化/offscreen/根 exe 复验；阶段 3B 等待外部验收通过后执行。

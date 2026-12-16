@@ -144,6 +144,82 @@ class MainWindowTest(unittest.TestCase):
         self.assertEqual(table.item(0, 1).text(), "运行中")
         self.assertEqual(table.item(1, 1).text(), "成功")
 
+    def test_header_actions_follow_page_context(self):
+        self.window._switch_page(0)
+        self.assertFalse(self.window.start_button.isHidden())
+        self.assertTrue(self.window.back_to_config_button.isHidden())
+
+        self.window._switch_page(2)
+        self.assertTrue(self.window.start_button.isHidden())
+        self.assertFalse(self.window.back_to_config_button.isHidden())
+
+        self.window.store.set_state(TaskState.RUNNING)
+        self.app.processEvents()
+        self.assertTrue(self.window.start_button.isHidden())
+        self.assertFalse(self.window.pause_button.isHidden())
+        self.assertFalse(self.window.stop_button.isHidden())
+        self.assertTrue(self.window.back_to_config_button.isHidden())
+
+        self.window._switch_page(1)
+        self.assertFalse(self.window.pause_button.isHidden())
+        self.assertTrue(self.window.back_to_config_button.isHidden())
+
+    def test_page_shortcuts(self):
+        self.assertEqual(
+            [shortcut.key().toString() for shortcut in self.window._page_shortcuts],
+            ["Ctrl+1", "Ctrl+2", "Ctrl+3", "Ctrl+4"],
+        )
+        self.assertEqual(
+            self.window._start_shortcut.key().toString(), "Ctrl+Return"
+        )
+        self.window._page_shortcuts[2].activated.emit()
+        self.assertEqual(self.window._current_page, 2)
+
+    def test_monitor_state_banner_and_error_actions(self):
+        store = self.window.store
+        monitor = self.window.monitor_page
+        expected = (
+            (TaskState.STARTING, "正在启动任务"),
+            (TaskState.RUNNING, "暂停会在当前章节"),
+            (TaskState.PAUSING, "尚未完全暂停"),
+            (TaskState.PAUSED, "点击“继续”"),
+            (TaskState.STOPPING, "不会提交新的章节"),
+        )
+        for state, text in expected:
+            with self.subTest(state=state.value):
+                store.set_state(state)
+                self.assertIn(text, monitor.state_banner.text())
+                self.assertFalse(monitor.state_banner.isHidden())
+
+        store.upsert_chapter(
+            ChapterRecord(name="A", status="success", chapter_id="1")
+        )
+        store.upsert_chapter(
+            ChapterRecord(name="B", status="failed", chapter_id="2")
+        )
+        store.upsert_chapter(
+            ChapterRecord(name="C", status="skipped", chapter_id="3")
+        )
+        store.set_state(TaskState.COMPLETED)
+        self.assertIn("成功 1 · 失败 1 · 跳过 1", monitor.state_banner.text())
+        self.assertIn("可返回任务配置", monitor.state_banner.text())
+        store.set_state(TaskState.FAILED)
+        self.assertIn("请查看错误摘要与运行日志后重试", monitor.state_banner.text())
+        store.set_state(TaskState.CANCELLED)
+        self.assertIn("任务已停止", monitor.state_banner.text())
+
+        self.window._switch_page(1)
+        store.set_state(TaskState.RUNNING)
+        store.set_summary(Summary(succeeded=0, failed=1, errors=["请求失败"]))
+        self.app.processEvents()
+        self.assertFalse(monitor.error_log_button.isHidden())
+        self.assertFalse(monitor.error_retry_button.isHidden())
+        monitor.error_log_button.click()
+        self.assertEqual(self.window._current_page, 2)
+        self.window._switch_page(1)
+        monitor.error_retry_button.click()
+        self.assertEqual(self.window._current_page, 0)
+
     def test_time_mode_hides_way_fields(self):
         self.window.store.set_config(make_config(TaskMode.TIME))
         self.app.processEvents()
