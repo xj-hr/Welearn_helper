@@ -1,21 +1,21 @@
 # Windows 人工验收记录（2026-12-17，候选包）
 
-依据：`docs/windows-acceptance-checklist.md`；对应最终候选基线 `a571115c140174f95ab7d1c91553b4a0f93cdd2d`（D60 修复提交，最终候选已重建冻结）。
-本轮仅在本机 Windows 11 开发环境执行可自动化/只读的验收项；真实账号任务、干净 Windows、100%/125% DPI、Narrator/Inspect 人工操作与用户测试未执行，验收状态为 **未通过（阻塞；D60 已修复提交，D61 已在工作区修复待提交/重建候选，剩余外部项未完成）**。补充验收（C3/C7/C8/D5/D8/D9/A5/E3）见 3.1 节。
+依据：`docs/windows-acceptance-checklist.md`；对应最终候选基线 `792c9477b88d42664383a60613e8d6b7e59d710d`（D60+D61+Py3.9 测试导入修复；最终候选已重建冻结）。
+本轮仅在本机 Windows 11 开发环境执行可自动化/只读的验收项；真实账号任务、干净 Windows、真实系统 100%/125% DPI、Narrator/Inspect 人工操作与用户测试未执行，验收状态为 **未通过（阻塞；D60/D61 已修复提交、CI 通过、最终候选已重建，仅剩外部项）**。补充验收（C3/C7/C8/D5/D8/D9/A5/E3）见 3.1 节。
 
 ## 1. 候选包与校验
 
 | 项 | 值 | 结果 |
 |---|---|---|
 | 候选目录 | `release/WelearnHelper-GUI-0.4.0-win64/` | 已重建 |
-| release exe | 54,538,874 字节；2026-12-17 00:32:24；FileVersion/ProductVersion=0.4.0 | Pass（最终候选，按 `a571115` 重建） |
-| release exe SHA256 | `4be5e9b41800902823249c039eacda588de0fffa0567732ecd64d2f533b7abde` | 与 `SHA256SUMS.txt` 一致 |
-| release zip | `release/WelearnHelper-GUI-0.4.0-win64.zip`；54,182,330 字节；SHA256 `81d3a726024542ee9bfc606b6dc1170aabe615b0ff41405a7c895ea7caa965aa` | 由当前最终候选目录重建 |
+| release exe | 54,539,037 字节；2026-12-17 00:57:15；FileVersion/ProductVersion=0.4.0 | Pass（最终候选，按 `792c947` 重建） |
+| release exe SHA256 | `92ef7c1815e5e254faaf3fb682cf4e6922e6d964f119b34475702c1234e16adb` | 与 `SHA256SUMS.txt` 一致 |
+| release zip | `release/WelearnHelper-GUI-0.4.0-win64.zip`；54,182,481 字节；SHA256 `810106594c56ce1c22ba00dccc1c1e9190fc53e34706401eac64f874b72057a5` | 由当前最终候选目录重建 |
 | 归档检查 | `app.ico`、`qwindows.dll`、`tls-client-64.dll` 命中 3 项 | Pass |
-| SOURCE.txt | 提交 `a571115c140174f95ab7d1c91553b4a0f93cdd2d` | 已更新为最终候选提交 |
-| CHANGELOG.md | 记录最终候选按 `a571115` 重建（D60 修复、331 项测试、验证与阻塞项） | 已更新 |
+| SOURCE.txt | 提交 `792c9477b88d42664383a60613e8d6b7e59d710d` | 已更新为最终候选提交 |
+| CHANGELOG.md | 记录最终候选按 `792c947` 重建（D60+D61+Py3.9 测试导入修复、331 项测试、验证与阻塞项） | 已更新 |
 | 签名 | `Get-AuthenticodeSignature`：`NotSigned`（未提供证书） | 未解决，记录为发布风险 |
-| 根目录 exe | 54,537,680 字节；SHA256 `87BE8BE644DB432539D46B93D7B1681CE299A18F75B5DCF31E2ED8129E7EDDF2` | 同代码 0.4.0；字节/哈希与 release 候选不同（构建脚本差异） |
+| 根目录 exe | 54,539,015 字节；SHA256 `08FBF9A734138D5522E7F19D2875A4FF0CC391975A0018EE51A4FBC213A6325D` | D61 修复后构建；字节/哈希与 release 候选不同（构建脚本差异） |
 
 ## 2. 执行环境
 
@@ -68,7 +68,7 @@
 | D8 双实例启动 | Partial | 共享隔离 APPDATA 启动两实例：2 个 MainWindow、均存活、仅生成 logs；未执行任务保存/历史合并实测（由自动化并发/锁测试覆盖） |
 | D9 损坏配置/历史恢复 | Pass（启动） | 隔离 APPDATA 写入坏 settings/history 后启动存活；生成 `settings.json.corrupt-*.bak` 与 `history.json.corrupt-*.bak`，日志生成；默认配置仅内存，未写回 |
 | E3 卸载残留 | Pass（静态检查） | `HKCU/HKLM\Software\WelearnHelper` 不存在、无 WelearnHelper 服务；手动删除 exe 与 `%APPDATA%\WelearnHelper` |
-| CI（Go 门禁） | Blocked（待推送重跑） | GitHub Actions run `49849257231`（`2bf987d`）：`ui` success；`test`（Python 3.9）failure：`tests/test_ui_state_matrix.py` NameError `TaskState`。已本地修复（TaskState 移出 `if HAS_QT`），331 项通过 + Python3.9 语法 0 错误；待提交推送重跑 |
+| CI（Go 门禁） | Pass | `2bf987d` 的 run `49849257231` 暴露 Py3.9 `test` NameError（TaskState 导入）；修复提交 `792c947` 后 run `49852511093`：`ui` success、`test`（Py3.9）success |
 | 干净 Windows | Blocked | `WindowsSandbox.exe` 不存在，无干净 VM；本机含开发工具/Python |
 | 真实账号任务 / B/D1–D3/D6/E2 | Blocked | `WELEARN_REAL_USERNAME/PASSWORD` 不存在、无授权测试账号；不执行真实登录/提交/停止/队列 |
 | Narrator/Inspect 人工语音 | Not executed | UIA 树已复验；Narrator 实际播报无法自动判定 |
@@ -77,8 +77,8 @@
 
 | 编号 | 级别 | 现象与证据 | 影响 | 建议 |
 |---|---|---|---|---|
-| D60 | P2（已确认修复） | 修复前：Windows UIA 树中四个导航按钮为 `CheckBoxControl`。修复提交 `a571115` 后，最终候选复验：四项均为 `ButtonControl`，四页点击切换成功 | 屏幕阅读器角色语义修正为普通按钮；键盘/Ctrl+1..4 不受影响 | 回归测试 `test_nav_buttons_are_not_checkable`；最终候选 UIA 复验通过 |
-| D61 | P2（已修复，工作区待提交） | 在最终候选 `a571115` 上发现：重置确认框 UIA 按钮为英文 `Yes`/`No`，未使用动作文案；修复前 `title=Welearn Helper`，按钮 `Yes`/`No` | 中文界面仍混入英文确认按钮；不违背核心功能但不符合 6.3 本地化/动作文案规范 | 已新增 `ui/app/widgets/dialogs.py` 统一中文动作按钮并替换全部确认/提示；root exe UIA 复验 `重置配置`/`取消`；提交后重建候选并重跑 UIA |
+| D60 | P2（已确认修复） | 修复前：Windows UIA 树中四个导航按钮为 `CheckBoxControl`。修复提交 `a571115` 后（最终候选含 `792c947`）：四项均为 `ButtonControl`，四页点击切换成功 | 屏幕阅读器角色语义修正为普通按钮；键盘/Ctrl+1..4 不受影响 | 回归测试 `test_nav_buttons_are_not_checkable`；最终候选 UIA 复验通过 |
+| D61 | P2（已确认修复） | 在候选 `a571115` 上发现：重置确认框 UIA 按钮为英文 `Yes`/`No`；修复提交 `792c947` 后最终候选复验按钮为 `重置配置`/`取消`，Esc 关闭且输入保留 | 中文界面动作文案与 6.3 规范一致 | 已统一 `dialogs.py` 并替换全部确认/提示；最终候选 UIA 复验通过 |
 | 已知项（非新增） | — | 配置页页头“开始任务”在初始表单未完成时仍可点击（`enabled=True`），摘要栏开始按钮为禁用；两处主按钮并存 | 属阶段 3B UA-02 待改造项；点击页头按钮仍会校验并回到配置页首个错误 | 3B 统一主按钮与上下文动作 |
 | 环境限制 | — | 当前为开发用 Windows 11 150% 环境，非干净 Windows；无授权测试账号 | B/D 大部分项、C3/C5/C8、100%/125% DPI、干净系统、用户测试无法完成 | 按 `release-acceptance-plan.md` 在干净 Windows 10/11 x64、三档 DPI、真实授权账号与 3–5 名用户环境继续 |
 
@@ -86,21 +86,21 @@
 
 - 候选包构建与元数据/归档/哈希：通过；SOURCE/CHANGELOG 已同步当前提交。
 - P0/P1：本轮未发现新增 P0/P1（真实任务、干净系统、Narrator/用户测试未执行，不能判定清零）。
-- P2：D60 已提交修复（`a571115`）；D61 已在工作区修复（root exe 复验），需提交并重建候选包后关闭；无其他已知开放 P2。
-- CI 门禁：run `49849257231` 的 Python 3.9 `test` job 失败（测试导入问题），本地已修复，待推送重跑；`ui` job 通过。
-- 结论：**Go/No-Go 未通过（阻塞）**；不执行签名、打 tag 或对外发布。下一步：提交 D61+CI 修复与文档并推送触发 CI；重建候选包冻结新哈希；在干净 Windows、100%/125% 实际 DPI、Narrator/Inspect 人工项、授权测试账号与 3–5 名用户环境完成剩余验收；最后处理签名。
+- P2：D60（`a571115`）与 D61（`792c947`）均已确认修复并在最终候选 UIA 复验通过；无已知开放 P2。
+- CI 门禁：run `49852511093`（`792c947`）`ui`/`test` 均 success；前一失败 run `49849257231` 已闭环。
+- 结论：**Go/No-Go 未通过（阻塞）**；不执行签名、打 tag 或对外发布。内部可执行项已完成；剩余阻塞仅为外部项：干净 Windows 10/11 x64、真实系统三档 DPI（100%/125%/150%）、Narrator/Inspect 人工语音、授权测试账号真实任务 B/D、3–5 名用户测试、签名证书/风险接受。
 
 ## 6. 证据摘要
 
 ```text
-release_exe=WelearnHelper-GUI.exe size=54538874 version=0.4.0 (最终候选，commit a571115)
-sha256=4be5e9b41800902823249c039eacda588de0fffa0567732ecd64d2f533b7abde
-sha256sums=4be5e9b41800902823249c039eacda588de0fffa0567732ecd64d2f533b7abde  WelearnHelper-GUI.exe
-zip=WelearnHelper-GUI-0.4.0-win64.zip size=54182330
-sha256=81d3a726024542ee9bfc606b6dc1170aabe615b0ff41405a7c895ea7caa965aa
-root_exe size=54537680 sha256=87BE8BE644DB432539D46B93D7B1681CE299A18F75B5DCF31E2ED8129E7EDDF2
+release_exe=WelearnHelper-GUI.exe size=54539037 version=0.4.0 (最终候选，commit 792c947)
+sha256=92ef7c1815e5e254faaf3fb682cf4e6922e6d964f119b34475702c1234e16adb
+sha256sums=92ef7c1815e5e254faaf3fb682cf4e6922e6d964f119b34475702c1234e16adb  WelearnHelper-GUI.exe
+zip=WelearnHelper-GUI-0.4.0-win64.zip size=54182481
+sha256=810106594c56ce1c22ba00dccc1c1e9190fc53e34706401eac64f874b72057a5
+root_exe size=54539015 sha256=08FBF9A734138D5522E7F19D2875A4FF0CC391975A0018EE51A4FBC213A6325D
 archive_hits=3 (app.ico, qwindows.dll, tls-client-64.dll)
-source_commit=a571115c140174f95ab7d1c91553b4a0f93cdd2d
+source_commit=792c9477b88d42664383a60613e8d6b7e59d710d
 signature=NotSigned
 native_window: title="Welearn Helper" class="MainWindow" rect=[396,183,1770,1170] (AppliedDPI=144)
 uia_nav_roles=ButtonControl x4 (D60 fixed; previously CheckBoxControl)
@@ -110,13 +110,10 @@ navigation_pages=设置与关于/运行日志/运行监控/任务配置
 unit_tests=331 passed, 1 skipped
 lingering_after_cleanup=0
 
-补充验收（D61 根 exe 验证，2026-12-17 00:47:52）：
-root_exe_d61=54539015 bytes sha256=08FBF9A734138D5522E7F19D2875A4FF0CC391975A0018EE51A4FBC213A6325D
-reset_dialog_buttons=重置配置 / 取消 (previously Yes / No)
-diagnostics_copy=378 chars, redacted C:\Users\***, no username/home/dummy password
-dual_instance_windows=2 alive=True shared_appdata_files=logs only
-corrupt_startup=settings+history .corrupt-*.bak created, alive=True
-tab_order=用户名→密码→显示或隐藏密码→历史账号→清除密码→完成度与正确率→课程
-scale_windows=150%:1770x1170; Qt0.6667:1180x780; Qt0.8333:1474x974
-ci_run_49849257231=ui success / test failure (TaskState NameError in Python3.9 test import; local fixed, rerun pending)
+补充验收与最终候选复验（792c947，2026-12-17 00:57）：
+reset_dialog_buttons=重置配置 / 取消 (final candidate release exe)
+diagnostics_copy=416 chars, redacted C:\Users\***, no username/home/dummy password (final candidate)
+final_candidate_uia=nav ButtonControl x4; pages 4/4; password IsPassword=True; log 597 bytes no password; leftover 0
+ci_run_49852511093=ui success / test success
+unit_tests=331 passed, 1 skipped
 ```

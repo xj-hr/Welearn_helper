@@ -1,23 +1,23 @@
 # Welearn Helper 发布前验收方案（V2 阶段 3/4）
 
 更新：2026-12-17
-适用基线：`a571115c140174f95ab7d1c91553b4a0f93cdd2d`（D60 修复提交；最终候选已按此重建冻结）
+适用基线：`792c9477b88d42664383a60613e8d6b7e59d710d`（D60+D61+Py3.9 测试导入修复；最终候选已按此重建冻结）
 关联文档：[windows-acceptance-checklist.md](windows-acceptance-checklist.md) · [windows-acceptance-record-2026-12-17.md](windows-acceptance-record-2026-12-17.md) · [user-test-script.md](user-test-script.md) · [user-test-record-template.md](templates/user-test-record-template.md) · [defects.md](defects.md) · [ui-threat-model.md](ui-threat-model.md) · [ui-perf-baseline.md](ui-perf-baseline.md)
 
 ## 1. 当前基线（已确认事实）
 
 | 项 | 当前值 | 状态 |
 |---|---|---|
-| 代码基线 | `a571115c140174f95ab7d1c91553b4a0f93cdd2d`（D60）；工作区含 D61 对话框本地化修复与 CI 测试导入修复（未提交） | 待提交并重建候选 |
-| 自动化测试 | 本地 331 项通过，1 项跳过；Python 3.9 语法检查 0 错误；GitHub CI run `49849257231`：ui success、test（Py3.9）failure（测试导入 NameError，已本地修复待推送重跑） | 本地通过；CI 待重跑 |
-| 根目录 exe | 54,539,015 字节（D61 工作区验证构建），SHA256 `08FBF9A734138D5522E7F19D2875A4FF0CC391975A0018EE51A4FBC213A6325D`；前版 54,537,680 字节 `87BE8BE6…` | 仅开发预检；release 候选为准 |
-| release 最终候选 exe | `release/WelearnHelper-GUI-0.4.0-win64/WelearnHelper-GUI.exe`，54,538,874 字节，2026-12-17 00:32:24，SHA256 `4be5e9b41800902823249c039eacda588de0fffa0567732ecd64d2f533b7abde` | 按 `a571115` 构建，**不含工作区 D61/CI 修复**；提交后须重建并更新哈希；zip 54,182,330 字节 SHA256 `81d3a726…` |
+| 代码基线 | `792c9477b88d42664383a60613e8d6b7e59d710d`（D60+D61+CI 修复） | 已提交并推送 fork/main；最终候选按此重建 |
+| 自动化测试 | 本地 331 项通过，1 项跳过；Python 3.9 语法检查 0 错误；GitHub CI run `49852511093`：ui success、test（Py3.9）success；前一 run `49849257231` 的 Py3.9 测试导入失败已修复 | 本地 + CI 均通过 |
+| 根目录 exe | 54,539,015 字节（D61 最终代码构建），SHA256 `08FBF9A734138D5522E7F19D2875A4FF0CC391975A0018EE51A4FBC213A6325D` | 仅开发预检；release 候选为准 |
+| release 最终候选 exe | `release/WelearnHelper-GUI-0.4.0-win64/WelearnHelper-GUI.exe`，54,539,037 字节，2026-12-17 00:57:15，SHA256 `92ef7c1815e5e254faaf3fb682cf4e6922e6d964f119b34475702c1234e16adb` | 按 `792c947` 重建（含 D60/D61/CI 修复）；元数据/归档/哈希一致；SOURCE/CHANGELOG 已同步；zip 54,182,481 字节 SHA256 `810106594c56ce1c22ba00dccc1c1e9190fc53e34706401eac64f874b72057a5` |
 | 签名 | 无证书，产物 `NotSigned` | 未解决；需证书或书面风险接受 |
 | 干净 Windows 复验 | 非干净 Win11；本机 150% + Qt 模拟 100%/125%、UIA/配置恢复/诊断脱敏/双开启动等补充项通过；WindowsSandbox 不存在，干净 Windows 与 Windows 10 未执行 | 未通过/阻塞 |
-| Windows 人工验收 | 2026-12-17 记录：D60 已修复提交；补充验收 C3/C7/C8/D5/D8/D9/A5/E3 通过；新发现 D61（对话框英文 Yes/No）已工作区修复并 root exe UIA 复验；真实任务/干净 Windows/真实三档 DPI/Narrator 未执行 | **Go/No-Go 未通过（阻塞）** |
+| Windows 人工验收 | 2026-12-17 记录：D60/D61 已提交并在最终候选 UIA 复验；补充验收 C3/C7/C8/D5/D8/D9/A5/E3 通过；真实任务/干净 Windows/真实三档 DPI/Narrator 语音未执行 | **Go/No-Go 未通过（阻塞）** |
 | 目标用户测试 | 尚未开展 | 未执行 |
 
-> 关键前提：最终候选已按 `a571115` 重建并冻结；后续若再改代码，必须重新重建候选包并更新 exe/zip/SHA256 与 SOURCE 提交。正式验收与用户测试只能针对同一冻结候选 exe 完成剩余项。
+> 关键前提：最终候选已按 `792c947` 重建并冻结；后续若再改代码，必须重新重建候选包并更新 exe/zip/SHA256 与 SOURCE 提交。正式验收与用户测试只能针对同一冻结候选 exe 完成剩余项。
 
 ## 2. 角色与职责
 
@@ -53,14 +53,14 @@
 
 | 门禁项 | Go 条件 | 当前状态 |
 |---|---|---|
-| 自动化 | `compileall` 通过、全量 unittest 通过（当前 331 项，1 跳过）、CI UI job 通过 | 本地通过；CI run `49849257231`：ui success、Py3.9 test failure；修复待推送重跑 |
-| 候选包一致性 | 验收对象与待发布 exe 为同一 SHA256；版本号取自 `core/version.py` | 当前候选 `a571115` 不含 D61/CI 修复；待提交后重建 |
-| 缺陷 | P0=0、P1=0；P2=0 或全部有书面风险接受 | D60 已修复提交；D61（P2）工作区修复待提交/重建；无其他已知开放 P2 |
+| 自动化 | `compileall` 通过、全量 unittest 通过（当前 331 项，1 跳过）、CI UI job 通过 | 本地通过；CI run `49852511093`：ui success、test success |
+| 候选包一致性 | 验收对象与待发布 exe 为同一 SHA256；版本号取自 `core/version.py` | Pass：候选按 `792c947` 重建，exe/zip/SHA256/归档/版本资源一致 |
+| 缺陷 | P0=0、P1=0；P2=0 或全部有书面风险接受 | D60/D61 均已确认修复并提交（`a571115`/`792c947`）；无已知开放 P0/P1/P2 |
 | Windows 人工验收 | UIA/Narrator、DPI 100%/125%/150%、干净 Windows 10/11 x64 清单全部 Pass 或有书面接受；无 P0/P1 | **未通过（阻塞）**：本机 UIA + 150% + Qt 100/125% + 部分 D 项通过；干净 Windows、真实三档 DPI、Narrator 语音、真实任务未执行 |
 | 用户测试 | 3–5 名目标学生完成核心任务 T2/T3/T4/T7，至少 80% 参与者无帮助完成；关键事故=0；无 P0/P1 新发现 | **未执行** |
 | 签名 | 公共发布需有效签名（`Valid`）；无证书时必须书面风险接受并在发布说明标注 `NotSigned` | **未解决（无证书）** |
 | 隐私/凭据 | 日志、配置、诊断复制、用户测试材料不含真实密码；记录已匿名化 | D4 虚拟输入日志无密码、D5 诊断复制脱敏通过；真实任务与用户测试材料待验 |
-| 文档与回滚 | README/CHANGELOG/缺陷清单/验收记录归档；保留上一版 release 包与 ZIP 哈希用于回滚 | 验收文档已补齐；D61 候选重建与最终归档待完成 |
+| 文档与回滚 | README/CHANGELOG/缺陷清单/验收记录归档；保留上一版 release 包与 ZIP 哈希用于回滚 | 验收文档与最终候选归档已补齐；回滚包哈希待发布评审记录 |
 
 ## 6. 证据归档清单
 
@@ -73,7 +73,7 @@
 
 ## 7. 当前阻塞与下一步
 
-1. 提交 D61 与 CI 导入修复并推送触发 CI 重跑；重建并冻结含 D61 的最终候选（更新哈希/SOURCE/zip）；在干净 Windows、真实三档 DPI、授权测试账号与 3–5 名用户环境完成剩余项；最后处理签名。
+1. 最终候选已按 `792c947` 重建并冻结，CI 已通过；剩余仅外部项：在干净 Windows、真实三档 DPI、授权测试账号与 3–5 名用户环境完成清单与用户测试，最后处理签名。
 2. 在干净 Windows 10/11 x64 上执行 `windows-acceptance-checklist.md` 未完成项（真实任务 B/D、真实 100%/125% DPI、Narrator/Inspect 人工项、退出/故障）。
 3. 招募 3–5 名目标学生执行 `user-test-script.md` 并归档模板。
 4. 处理验收发现的 P0/P1/P2，必要时重新冻结候选包并复验。

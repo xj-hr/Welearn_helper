@@ -16,14 +16,14 @@ WeLearn 平台（上海外语教育出版社）课程辅助工具，提供 CLI �
 |---|---|
 | 更新日期 | 2026-12-17 |
 | 分支 | `main` |
-| 最新提交 | `2bf987d docs: 同步最终候选包哈希与 D60 复验结果`（已推送 fork/main） |
-| 最新代码提交 | `a571115`（D60）；工作区含 D61 对话框本地化修复、CI 测试导入修复与验收文档（未提交） |
-| 同步状态 | 已推送至 `fork/main`（`xj-hr/Welearn_helper`，至 `2bf987d`）；`origin/main` 因账号 `xj-hr` 无写权限（403）未同步 |
-| 工作区 | 有未提交改动：D61 对话框中文按钮（`ui/app/widgets/dialogs.py` 等）、`tests/test_ui_state_matrix.py` CI 修复、root exe（54,539,015 字节 SHA256 `08FBF9A7…C213A6325D`）、验收记录/缺陷/计划/README；release 候选仍为 `a571115`/`4be5e9b4…`，不含 D61，提交后须重建 |
-| 测试 | 331 个通过（1 个真实冒烟默认跳过，WSL Python 3.12.3）；Python 3.9 语法检查 0 错误；CI run `49849257231`：ui success、test（Py3.9）failure（测试导入 NameError，已本地修复待推送重跑） |
-| 阶段 | 阶段 2 W1–W6 完成；D0–D24 与 D25–D37（B1–B4）全部确认修复；UI 审计阶段 1/2A/2B 与阶段 3A 完成；D60 已提交修复（`a571115`）；D61 工作区修复完成；3B 待验收通过后执行 |
-| 当前阻塞 | 无代码签名证书，产物 `NotSigned`；Windows 验收未通过（阻塞）：D61 候选待提交重建；CI 待重跑；干净 Windows（本机无 Sandbox/VM）、真实 100%/125% DPI、Narrator 语音、授权账号真实任务与 3–5 名用户测试未完成；本地补充验收 C3/C7/C8/D5/D8/D9/A5/E3 已通过 |
-| 下一步 | 提交 D61+CI 修复并推送重跑 CI；重建含 D61 最终候选并更新哈希；在干净 Windows/真实三档 DPI/授权账号完成清单与用户测试；获取证书后签名发布并打 tag |
+| 最新提交 | `792c947 fix: 修复 D61 对话框中文按钮并修复 Py3.9 测试导入`（已推送 fork/main） |
+| 最新代码提交 | `792c947`（D60 + D61 + Py3.9 测试导入修复）；工作区含候选哈希同步文档待提交 |
+| 同步状态 | 已推送至 `fork/main`（`xj-hr/Welearn_helper`，至 `792c947`）；`origin/main` 因账号 `xj-hr` 无写权限（403）未同步 |
+| 工作区 | 有未提交改动：最终候选哈希同步文档；最终候选 release exe SHA256 `92ef7c18…34e16adb`、zip `81010659…b72057a5`，根 exe `08fbf9a7…c213a6325d`，均 `NotSigned` |
+| 测试 | 331 个通过（1 个真实冒烟默认跳过，WSL Python 3.12.3）；Python 3.9 语法检查 0 错误；新 CI run `49852511093`：`ui` success、`test`（Py3.9）success |
+| 阶段 | 阶段 2 W1–W6 完成；D0–D24 与 D25–D37（B1–B4）全部确认修复；UI 审计阶段 1/2A/2B 与阶段 3A 完成；D60/D61 均已确认修复（`792c947`）；3B 待验收通过后执行 |
+| 当前阻塞 | 无代码签名证书，产物 `NotSigned`；Windows 验收未通过（阻塞）：干净 Windows（本机无 Sandbox/VM）、真实系统 100%/125% DPI、Narrator 语音、授权账号真实任务与 3–5 名用户测试未完成；本地补充验收 C3/C7/C8/D5/D8/D9/A5/E3 已通过 |
+| 下一步 | 提交候选哈希同步文档；在干净 Windows/真实三档 DPI/授权账号完成清单与用户测试；通过后再执行阶段 3B；获取证书后签名发布并打 tag |
 
 ## 快速开始
 
@@ -125,8 +125,9 @@ powershell -ExecutionPolicy Bypass -File tools/build_gui_release.ps1 `
 
 | 日期 | 内容 |
 |---|---|
-| 2026-12-17 | 已推送 `fork/main` 至 `2bf987d`；CI run `49849257231` ui 通过、Py3.9 test 因 `tests/test_ui_state_matrix.py` 无 PySide6 时 `TaskState` NameError 失败（已修复：contract 导入移出 `if HAS_QT`，本地 331 通过+Py3.9 语法 0 错，待推送重跑）。补充原生 UIA 验收：A5 最小化/还原、C3 Tab 顺序、C7 Qt 100%/125% 缩放（1180×780/1474×974）+ 系统 150%、C8 对话框、D5 诊断复制脱敏、D8 双开启动、D9 损坏配置恢复、E3 无注册表/服务残留均通过或部分通过；新发现 **D61（P2）**：最终候选 `a571115` 确认框按钮为英文 `Yes`/`No`。工作区新增 `ui/app/widgets/dialogs.py` 统一中文动作按钮并替换全部确认/提示，root exe 重建（54,539,015 字节 SHA256 `08FBF9A7…C213A6325D`）UIA 复验重置框按钮 `重置配置`/`取消`；D61 待提交并重建候选；真实账号/干净 Windows/真实三档 DPI/Narrator/用户测试/签名仍阻塞 |
-| 2026-12-17 | 提交 D60 修复（`a571115`）并重建**最终候选包**：release exe 54,538,874 字节（2026-12-17 00:32:24）SHA256 `4be5e9b41800902823249c039eacda588de0fffa0567732ecd64d2f533b7abde`，zip 54,182,330 字节 SHA256 `81d3a726024542ee9bfc606b6dc1170aabe615b0ff41405a7c895ea7caa965aa`，SOURCE/CHANGELOG 同步为 `a571115c140174f95ab7d1c91553b4a0f93cdd2d`，签名 `NotSigned`；最终候选 UIA 复验通过（四个导航项 `ButtonControl`、四页点击、密码掩码、隔离日志无密码、残留 0）；外部验收阻塞未变（Go/No-Go 未通过） |
+| 2026-12-17 | 提交 D61 与 Py3.9 测试导入修复（`792c947`）并推送 `fork/main`；CI run `49852511093`：`ui`/`test` 均 success。按 `792c947` 重建最终候选：release exe 54,539,037 字节（2026-12-17 00:57:15）SHA256 `92ef7c1815e5e254faaf3fb682cf4e6922e6d964f119b34475702c1234e16adb`，zip 54,182,481 字节 SHA256 `810106594c56ce1c22ba00dccc1c1e9190fc53e34706401eac64f874b72057a5`，SOURCE/CHANGELOG 同步 `792c947`，签名 `NotSigned`。最终候选原生 UIA 复验：四导航 `ButtonControl`、四页切换、密码掩码、隔离日志 597 字节无密码、重置框按钮 `重置配置`/`取消`（Esc 保留输入）、诊断复制 416 字符脱敏（无用户名/home/虚拟密码）、残留 0；D61 确认修复。外部阻塞未变（Go/No-Go 未通过） |
+| 2026-12-17 | 提交 D60 修复（`a571115`）并重建候选：release exe 54,538,874 字节 SHA256 `4be5e9b41800902823249c039eacda588de0fffa0567732ecd64d2f533b7abde`，zip 54,182,330 字节 SHA256 `81d3a726024542ee9bfc606b6dc1170aabe615b0ff41405a7c895ea7caa965aa`，SOURCE/CHANGELOG 同步 `a571115`；最终候选 UIA 复验通过（四个导航项 `ButtonControl`、四页点击、密码掩码、隔离日志无密码、残留 0）；该候选后续在补充验收中发现 D61 |
+| 2026-12-17 | 已推送 `fork/main` 至 `2bf987d`；CI run `49849257231` ui 通过、Py3.9 test 因 `tests/test_ui_state_matrix.py` 无 PySide6 时 `TaskState` NameError 失败（后由 `792c947` 修复）。补充原生 UIA 验收：A5 最小化/还原、C3 Tab 顺序、C7 Qt 100%/125% 缩放（1180×780/1474×974）+ 系统 150%、C8 对话框、D5 诊断复制脱敏、D8 双开启动、D9 损坏配置恢复、E3 无注册表/服务残留均通过或部分通过；新发现 **D61（P2）**：候选确认框按钮为英文 `Yes`/`No` |
 | 2026-12-17 | 修复 D60（P2）并验证：导航按钮改为非 checkable `QPushButton`，用动态属性 `active` 驱动 QSS 与 `accessibleDescription`，移除 `QButtonGroup`；新增导航非复选/激活属性断言（331 项通过）。Windows 原生 UIA 复验（150%）：四个导航项均为 `ButtonControl`、四页点击切换成功、密码 `IsPassword=True`、隔离日志 597 字节无密码、残留 0。工作区验证候选重建：release exe 54,538,378 字节 SHA256 `e20e514f…ead04040`，zip 54,181,781 字节 SHA256 `c59a740d…7cf65fe4`，根 exe 54,537,680 字节 SHA256 `87BE8BE6…E7EDDF2`，SOURCE 标注 `9358e58 + 未提交 D60`，签名 `NotSigned`；提交后重建最终候选并同步哈希（已由上行最终候选取代） |
 | 2026-12-17 | 先提交验收文档（`4d8fd83`），再按 `4d8fd83` 重建 release 候选包：exe 54,537,906 字节（2026-12-17 00:15:59）SHA256 `1fd07913c5a8e0e98b451e274f80402814ded7dd30480cdfbb6ebec20599b40d`，zip 54,181,098 字节 SHA256 `8d2bb909258c913e3ec4dc74c632f9c609efa0d7b25381ba6f9b6de5903fedda`，`SOURCE.txt`/`CHANGELOG.md` 同步为 `4d8fd83`，签名 `NotSigned`；新候选 UIA 复验通过（窗口 1770×1170/150%、密码掩码、四页导航、隔离数据无密码日志）。Windows 人工验收记录 `docs/windows-acceptance-record-2026-12-17.md`：本机 Win11 26200/AppliedDPI=144（150%）部分通过；新增 **D60（P2）**：导航按钮 UIA 角色为 CheckBoxControl；真实账号任务、干净 Windows、100%/125% DPI、Narrator/Inspect、双实例故障与用户测试未执行，**Go/No-Go 未通过（阻塞）** |
 | 2026-12-16 | 阶段 3A 体验改造（UA-01/03/04/05/06/07）：配置页摘要增加动态“下一步”引导与禁用原因 tooltip、校验失败自动滚动聚焦首个错误（UA-01）；停止任务、清空队列、重置配置增加确认框（UA-03）；配置页运行提示随状态变化，监控页增加状态横幅与终态成功/失败/跳过计数及下一步提示（UA-04）；配置与监控错误提供“重试/查看日志”入口（UA-05）；页头操作按页面显示（日志/设置页隐藏开始并显示“返回配置”），新增 Ctrl+1..4 切页与 Ctrl+Return 开始快捷键（UA-06）；新增“清除密码”按钮与重置确认（UA-07）；摘要栏改为可滚动避免引导文字被挤压。新增 13 项用例（330 项通过）；根目录 exe 重建为 54,538,559 字节，SHA256 `CB0C84F4…D546248`，FileVersion/ProductVersion=0.4.0，归档/启动 smoke 通过；3B 待验收后执行 |
